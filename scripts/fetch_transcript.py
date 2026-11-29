@@ -2,11 +2,14 @@
 รันโดย GitHub Actions (.github/workflows/fetch.yml)
     python scripts/fetch_transcript.py <youtube-url-or-id> [request-id]
 """
+import html
 import json
+import os
 import re
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -25,6 +28,43 @@ def video_id(s: str):
 
 
 # ---------- transcript sources ----------
+def via_supadata(vid):
+    """Supadata API (ฟรี 100 ครั้ง/เดือน) — ใช้แทนการดึงตรง เพราะ YouTube บล็อกเซิร์ฟเวอร์ของ GitHub"""
+    key = os.environ.get("SUPADATA_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("ยังไม่ได้ตั้ง secret SUPADATA_API_KEY")
+    hdr = {"x-api-key": key, "User-Agent": UA}
+    q = urllib.parse.urlencode({"url": f"https://www.youtube.com/watch?v={vid}", "lang": "en", "mode": "native"})
+    try:
+        with urllib.request.urlopen(urllib.request.Request("https://api.supadata.ai/v1/transcript?" + q, headers=hdr), timeout=180) as r:
+            status, raw = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"HTTP {e.code} {e.read()[:200].decode('utf-8', 'ignore')}")
+    if status == 206:
+        raise RuntimeError("NOSUB คลิปนี้ไม่มีซับ")
+    body = json.loads(raw or b"{}")
+    if status == 202 and body.get("jobId"):
+        t0 = time.time()
+        while time.time() - t0 < 300:
+            time.sleep(2)
+            req = urllib.request.Request(f"https://api.supadata.ai/v1/transcript/{body['jobId']}", headers=hdr)
+            with urllib.request.urlopen(req, timeout=60) as r:
+                j = json.load(r)
+            if j.get("status") == "completed":
+                body = j
+                break
+            if j.get("status") == "failed":
+                raise RuntimeError(f"job failed: {j.get('error')}")
+    content = body.get("content") or []
+    if not isinstance(content, list) or not content:
+        raise RuntimeError("NOSUB ไม่ได้ข้อความซับกลับมา")
+    if body.get("lang") and not str(body["lang"]).startswith("en"):
+        raise RuntimeError(f"NOSUB ไม่มีซับอังกฤษ (มี: {body.get('availableLangs')})")
+    segs = [{"start": c.get("offset", 0) / 1000, "dur": (c.get("duration") or 2000) / 1000,
+             "text": html.unescape(c.get("text", ""))} for c in content]
+    return segs, None
+
+
 def via_transcript_api(vid):
     from youtube_transcript_api import YouTubeTranscriptApi
 
@@ -145,7 +185,7 @@ def main():
     dest = DATA / f"{vid}.json"
 
     segs, auto, errors = None, False, []
-    for fn in (via_transcript_api, via_ytdlp):
+    for fn in (via_supadata, via_transcript_api, via_ytdlp):
         try:
             segs, a = fn(vid)
             if segs:
@@ -158,8 +198,14 @@ def main():
             errors.append(msg[:300])
 
     if not segs:
+        if any("NOSUB" in e for e in errors):
+            why = "คลิปนี้ไม่มีซับภาษาอังกฤษ — ใช้ 'วางซับเอง' แทน"
+        elif not os.environ.get("SUPADATA_API_KEY", "").strip():
+            why = "YouTube บล็อกเซิร์ฟเวอร์ของ GitHub — ใส่ SUPADATA_API_KEY ใน repo (ดู README) หรือใช้ 'วางซับเอง'"
+        else:
+            why = "ดึงซับไม่ได้: " + errors[0][:160]
         dest.write_text(json.dumps({"ok": False, "id": vid, "req": req, "at": int(time.time()),
-                                    "error": "ดึงซับไม่ได้ (คลิปไม่มีซับ หรือ YouTube บล็อก) — ใช้ 'วางซับเอง' แทน",
+                                    "error": why,
                                     "detail": errors}, ensure_ascii=False), encoding="utf-8")
         print("FAILED", errors)
         return

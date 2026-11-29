@@ -339,7 +339,7 @@ async function loadStatic(path) {                  // ไฟล์ใน repo: �
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function fetchViaActions(id, tok) {
   const req = Math.random().toString(36).slice(2, 10);
-  const r = await gh('/actions/workflows/fetch.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { video: id, req } }) });
+  const r = await gh('/actions/workflows/fetch.yml/dispatches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: 'main', inputs: { video: id, req } }) });
   if (r.status === 401) throw new Error('token ไม่ถูกต้องหรือหมดอายุ — สร้างใหม่ในตั้งค่า');
   if (r.status === 403) throw new Error('token ไม่มีสิทธิ์ (ต้องตั้ง Actions = Read and write)');
   if (r.status === 404) throw new Error('ไม่พบ repo หรือไฟล์ workflow — เช็กชื่อ repo และว่า token เลือก repo นี้');
