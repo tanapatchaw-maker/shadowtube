@@ -147,12 +147,13 @@ def gtx(text):
     return "".join(seg[0] or "" for seg in j[0] or [])
 
 
-def translate(lines):
+def translate(lines, maxlen=2500):
+    """แปลทีละก้อน (คั่นบรรทัดด้วย \n) — ถ้าจำนวนบรรทัดไม่ตรง แปลทีละบรรทัดเฉพาะก้อนนั้น"""
     out = [""] * len(lines)
     i = 0
     while i < len(lines):
         j, n = i, 0
-        while j < len(lines) and (j == i or n + len(lines[j]) + 1 < 2500):
+        while j < len(lines) and (j == i or n + len(lines[j]) + 1 < maxlen):
             n += len(lines[j]) + 1
             j += 1
         chunk = lines[i:j]
@@ -170,34 +171,64 @@ def translate(lines):
                     res.append(gtx(t))
                 except Exception:
                     res.append("")
-                time.sleep(0.3)
+                time.sleep(0.2)
         out[i:j] = [x.strip() for x in res]
         i = j
-        time.sleep(0.5)
+        time.sleep(0.3)
     return out
 
 
+OUT = Path("/tmp/out")
+
+
+def write_out(obj):
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "result.json").write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+
+
+def from_payload(p):
+    """payload จากแอป: 'gz:<base64 gzip JSON>' หรือ 'js:<base64 JSON>' = {title, lines:[{s,e,en}], words:[...]}"""
+    kind, b = p.split(":", 1)
+    raw = base64.b64decode(b)
+    if kind == "gz":
+        raw = gzip.decompress(raw)
+    d = json.loads(raw.decode("utf-8"))
+    lines = [{"s": l.get("s"), "e": l.get("e"), "en": str(l.get("en", "")), "th": ""} for l in d.get("lines", [])]
+    words = [str(w) for w in d.get("words", []) if isinstance(w, str) and w.strip()][:3000]
+    return str(d.get("title") or ""), lines, words
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--apply":
+        return apply()
     raw = sys.argv[1] if len(sys.argv) > 1 else ""
     req = sys.argv[2] if len(sys.argv) > 2 else ""
     vid = video_id(raw)
     if not vid:
         sys.exit(f"ลิงก์ไม่ถูกต้อง: {raw}")
-    DATA.mkdir(exist_ok=True)
-    dest = DATA / f"{vid}.json"
+    base = {"id": vid, "req": req, "at": int(time.time())}
 
     payload = os.environ.get("PAYLOAD", "").strip()
-    if payload:                                   # แอปส่งซับมาให้แล้ว → แค่แปลไทย
-        title, lines = from_payload(payload)
+    if payload:                                   # แอปส่งซับมาให้แล้ว → แค่แปลไทย (+ คำศัพท์)
+        title, lines, words = from_payload(payload)
+        if not lines and words:                   # ขอแค่คำแปลคำศัพท์ (คลิปที่แปลประโยคไว้แล้ว)
+            wt = translate(words, maxlen=600)
+            write_out({**base, "ok": True, "words_only": True, "words": {w: t for w, t in zip(words, wt) if t}})
+            print(f"OK {vid}: words only")
+            return
         th = translate([l["en"] for l in lines])
         if not any(th):
-            dest.write_text(json.dumps({"ok": False, "id": vid, "req": req, "at": int(time.time()),
-                                        "error": "แปลไทยไม่สำเร็จ ลองใหม่อีกครั้ง"}, ensure_ascii=False), encoding="utf-8")
+            write_out({**base, "ok": False, "error": "แปลไทยไม่สำเร็จ ลองใหม่อีกครั้ง"})
             print("TRANSLATE FAILED")
             return
         for l, t in zip(lines, th):
             l["th"] = t
-        save(dest, vid, req, title or title_of(vid), False, lines)
+        wd = {}
+        if words:
+            wt = translate(words, maxlen=600)
+            wd = {w: t for w, t in zip(words, wt) if t}
+        write_out({**base, "ok": True, "title": title or title_of(vid), "auto": False, "lines": lines, "words": wd})
+        print(f"OK {vid}: {len(lines)} lines, {len(wd)} words")
         return
 
     segs, auto, errors = None, False, []
@@ -217,12 +248,10 @@ def main():
         if any("NOSUB" in e for e in errors):
             why = "คลิปนี้ไม่มีซับภาษาอังกฤษ — ใช้ 'วางซับเอง' แทน"
         elif not os.environ.get("SUPADATA_API_KEY", "").strip():
-            why = "YouTube บล็อกเซิร์ฟเวอร์ของ GitHub — ใส่ SUPADATA_API_KEY ใน repo (ดู README) หรือใช้ 'วางซับเอง'"
+            why = "YouTube บล็อกเซิร์ฟเวอร์ของ GitHub — ใส่ Supadata key ในแอป หรือใช้ 'วางซับเอง'"
         else:
             why = "ดึงซับไม่ได้: " + errors[0][:160]
-        dest.write_text(json.dumps({"ok": False, "id": vid, "req": req, "at": int(time.time()),
-                                    "error": why,
-                                    "detail": errors}, ensure_ascii=False), encoding="utf-8")
+        write_out({**base, "ok": False, "error": why, "detail": errors})
         print("FAILED", errors)
         return
 
@@ -230,32 +259,38 @@ def main():
     th = translate([l["en"] for l in lines])
     for l, t in zip(lines, th):
         l["th"] = t
-    save(dest, vid, req, title_of(vid), auto, lines)
+    write_out({**base, "ok": True, "title": title_of(vid), "auto": bool(auto), "lines": lines})
+    print(f"OK {vid}: {len(lines)} lines")
 
 
-def from_payload(p):
-    """payload จากแอป: 'gz:<base64 gzip JSON>' หรือ 'js:<base64 JSON>' = {title, lines:[{s,e,en}]}"""
-    kind, b = p.split(":", 1)
-    raw = base64.b64decode(b)
-    if kind == "gz":
-        raw = gzip.decompress(raw)
-    d = json.loads(raw.decode("utf-8"))
-    lines = [{"s": l.get("s"), "e": l.get("e"), "en": str(l.get("en", "")), "th": ""} for l in d.get("lines", [])]
-    return str(d.get("title") or ""), lines
-
-
-def save(dest, vid, req, title, auto, lines):
-    dest.write_text(json.dumps({"ok": True, "id": vid, "req": req, "at": int(time.time()), "title": title,
-                                "auto": bool(auto), "lines": lines}, ensure_ascii=False), encoding="utf-8")
+def apply():
+    """คัดลอกผลจาก /tmp/out ลง data/ (รันซ้ำได้หลังดึงโค้ดล่าสุด — ไม่ชนกับงานอื่น)"""
+    new = json.loads((OUT / "result.json").read_text(encoding="utf-8"))
+    vid = new["id"]
+    DATA.mkdir(exist_ok=True)
+    dest = DATA / f"{vid}.json"
+    try:
+        old = json.loads(dest.read_text(encoding="utf-8"))
+    except Exception:
+        old = None
+    if new.get("words_only"):
+        if not old:
+            return
+        new = {**old, "words": {**(old.get("words") or {}), **new.get("words", {})}, "req": new.get("req"), "at": new.get("at")}
+    elif not new.get("ok") and old and old.get("ok"):
+        # อย่าเอาความล้มเหลวไปทับข้อมูลดีที่มีอยู่ — แค่อัปเดต req ให้แอปรู้ว่างานนี้จบแล้ว
+        new = {**old, "req": new.get("req"), "at": new.get("at")}
+    dest.write_text(json.dumps(new, ensure_ascii=False), encoding="utf-8")
+    if not new.get("ok"):
+        return
     idx_path = DATA / "index.json"
     try:
         idx = json.loads(idx_path.read_text(encoding="utf-8"))
     except Exception:
         idx = []
     idx = [x for x in idx if x.get("id") != vid]
-    idx.insert(0, {"id": vid, "title": title, "n": len(lines), "at": int(time.time())})
+    idx.insert(0, {"id": vid, "title": new.get("title", ""), "n": len(new.get("lines", [])), "at": new.get("at")})
     idx_path.write_text(json.dumps(idx[:300], ensure_ascii=False, indent=0), encoding="utf-8")
-    print(f"OK {vid}: {len(lines)} lines, title={title!r}")
 
 
 if __name__ == "__main__":

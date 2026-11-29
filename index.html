@@ -339,9 +339,18 @@ async function loadStatic(path) {                  // ไฟล์ใน repo: �
   return null;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const badTh = t => /MYMEMORY WARNING|AVAILABLE FREE TRANSLATIONS|QUERY LENGTH LIMIT/i.test(t || '');
+function mergeWords(w) {
+  if (!w || typeof w !== 'object') return;
+  for (const [k, v] of Object.entries(w)) if (typeof v === 'string' && v && !badTh(v)) S.words[k] = v;
+  LS.set('st_words', S.words);
+}
 const fetchViaActions = (id, tok) => dispatchAndWait(id, tok, {},
   s => loading('กำลังดึงซับ + แปลไทยผ่าน GitHub Actions… ' + s + ' วินาที (ปกติ 15–30 วินาที)'));
-async function dispatchAndWait(id, tok, extra, onWait) {
+const repoFile = async id => {                          // อ่านไฟล์ล่าสุดใน repo (ผ่าน API = สดกว่า Pages)
+  try { const c = await gh('/contents/data/' + id + '.json?ref=main&t=' + Date.now(), { headers: { Accept: 'application/vnd.github.raw+json' } }); return c.ok ? await c.json() : null; } catch (e) { return null; }
+};
+async function dispatchAndWait(id, tok, extra, onWait, accept) {
   const req = Math.random().toString(36).slice(2, 10);
   const r = await gh('/actions/workflows/fetch.yml/dispatches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: 'main', inputs: { video: id, req, ...extra } }) });
   if (r.status === 401) throw new Error('token ไม่ถูกต้องหรือหมดอายุ — สร้างใหม่ในตั้งค่า');
@@ -354,13 +363,9 @@ async function dispatchAndWait(id, tok, extra, onWait) {
     if (tok !== openToken) throw new Error('cancelled');
     onWait(Math.round((Date.now() - t0) / 1000));
     await sleep(Date.now() - t0 < 8000 ? 8000 : 3000);
-    try {
-      const c = await gh('/contents/data/' + id + '.json?ref=main&t=' + Date.now(), { headers: { Accept: 'application/vnd.github.raw+json' } });
-      if (c.ok) {
-        const j = await c.json();
-        if (j.req === req) { if (j.ok) return j; throw new Error('NO_CAPTIONS: ' + j.error); }
-      }
-    } catch (e) { if (/NO_CAPTIONS/.test(e.message)) throw e; }
+    const j = await repoFile(id);
+    if (j && accept && accept(j)) return j;
+    if (j && j.req === req) { if (j.ok) return j; throw new Error('NO_CAPTIONS: ' + j.error); }
   }
   throw new Error('รอนานเกินไป — ดูสถานะได้ที่หน้า Actions ใน GitHub');
 }
@@ -710,6 +715,9 @@ async function openVideo(id, pasted) {
     if (!data) { failToHome(id, st && st.error ? 'NO_CAPTIONS: ' + st.error : 'NEED_SETUP'); return; }
   }
   S.title = data.title || S.title; S.isAuto = !!data.auto; S.lines = data.lines || []; S.vocab = data.vocab || null;
+  S.lines.forEach(l => { if (badTh(l.th)) l.th = ''; });
+  if (S.vocab) S.vocab.forEach(v => { if (badTh(v.th)) v.th = ''; });
+  mergeWords(data.words);
   $('#vTitle').textContent = S.title || 'YouTube · ' + id;
   renderLines(); setCur(0, false); setInfo();
   saveVideo();
@@ -726,6 +734,18 @@ function failToHome(id, msg) {
     setStatus(/NO_CAPTIONS/.test(msg) ? msg.replace(/^.*NO_CAPTIONS:\s*/, '') : 'ดึงซับไม่สำเร็จ: ' + msg, true);
     $('#pasteBox').open = true;
   }
+}
+const clipWords = () => [...new Set(S.lines.flatMap(l => l.en.toLowerCase().replace(/[’]/g, "'").split(/[^a-z']+/)).map(w => w.replace(/^'+|'+$/g, '')).filter(w => w.length > 1 && !S.words[w]))].slice(0, 2500);
+let wordsPending = 0;
+async function fetchWords(tok) {                           // ให้ GitHub แปลคำศัพท์ทั้งคลิป (ทำเบื้องหลัง)
+  const words = clipWords(); if (!words.length || !S.token || !S.repo) return;
+  wordsPending = tok;
+  try {
+    const payload = await packPayload({ title: S.title, lines: [], words });
+    if (payload.length > 60000) return;
+    const j = await dispatchAndWait(S.vid, tok, { payload }, () => {}, f => f && f.words && Object.keys(f.words).length > 0);
+    if (tok === openToken) { mergeWords(j.words); if (S.vocab) { S.vocab.forEach(v => { if (!v.th && S.words[v.w]) v.th = S.words[v.w]; }); if (S.tab === 'vocab') paintAuto(); } }
+  } catch (e) {} finally { if (wordsPending === tok) wordsPending = 0; }
 }
 let translating = 0;
 async function translateMissing(tok) {
@@ -750,12 +770,26 @@ async function translateMissing(tok) {
     }
     // 2) ให้ GitHub Actions แปลให้ (ไม่ติดข้อจำกัดของเบราว์เซอร์)
     if (idx.length && S.token && S.repo) {
+      const n = S.lines.length;
+      const good = j => j && j.ok && Array.isArray(j.lines) && j.lines.length === n && j.lines.filter(l => l.th).length >= n * 0.8;
+      const use = j => {
+        j.lines.forEach((l, i) => { if (!S.lines[i].th && l.th && !badTh(l.th)) { S.lines[i].th = l.th; paintTh(i); } });
+        mergeWords(j.words); if (!S.title && j.title) { S.title = j.title; $('#vTitle').textContent = j.title; }
+        if (!j.words || !Object.keys(j.words).length) fetchWords(tok);   // คลิปเก่าที่ยังไม่มีคำแปลคำศัพท์
+      };
       try {
-        const payload = await packPayload({ title: S.title, lines: S.lines.map(l => ({ s: l.s, e: l.e, en: l.en })) });
-        if (payload.length > 60000) throw new Error('คลิปยาวเกินไป');
-        const j = await dispatchAndWait(S.vid, tok, { payload }, s => setInfo('กำลังแปลไทยผ่าน GitHub… ' + s + ' วินาที'));
+        setInfo('กำลังแปลไทย…');
+        let j = await repoFile(S.vid);                       // มีคำแปลใน repo อยู่แล้ว (เช่นเปิดซ้ำ/รีเฟรช) → ใช้เลย
         if (tok !== openToken) return;
-        if (Array.isArray(j.lines) && j.lines.length === S.lines.length) j.lines.forEach((l, i) => { if (!S.lines[i].th && l.th) { S.lines[i].th = l.th; paintTh(i); } });
+        if (!good(j)) {
+          const words = clipWords();
+          let payload = await packPayload({ title: S.title, lines: S.lines.map(l => ({ s: l.s, e: l.e, en: l.en })), words });
+          if (payload.length > 60000) payload = await packPayload({ title: S.title, lines: S.lines.map(l => ({ s: l.s, e: l.e, en: l.en })) });
+          if (payload.length > 60000) throw new Error('คลิปยาวเกินไป');
+          j = await dispatchAndWait(S.vid, tok, { payload }, s => setInfo('กำลังแปลไทยผ่าน GitHub… ' + s + ' วินาที'), good);
+          if (tok !== openToken) return;
+        }
+        if (good(j)) use(j);
       } catch (e) { if (tok !== openToken) return; }
       idx = missing();
     }
@@ -950,7 +984,7 @@ async function openWord(raw, i) {
       if (r.m) S.words[w] = r.m;
       S.dict[w] = r.d; LS.set('st_words', S.words); LS.set('st_dict', S.dict);
     }
-    if (S.sheet && S.sheet.w === w) { $('#swTh').textContent = S.words[w] || 'แปลไม่สำเร็จ (เช็กอินเทอร์เน็ต)'; paintDict(w); }
+    if (S.sheet && S.sheet.w === w) { $('#swTh').textContent = S.words[w] || (wordsPending ? 'กำลังเตรียมคำแปลคำศัพท์ทั้งคลิป… ลองแตะใหม่ในอีกสักครู่' : 'ยังไม่มีคำแปล'); paintDict(w); }
   }
 }
 function paintDict(w) {
@@ -1087,6 +1121,8 @@ window.addEventListener('hashchange', () => {
 });
 
 /* ---------- start ---------- */
+for (const k of Object.keys(S.words)) if (badTh(S.words[k])) delete S.words[k];
+S.saved.forEach(v => { if (badTh(v.th)) v.th = S.words[v.w] || ''; if (badTh(v.exTh)) v.exTh = ''; });
 setPlayIcon(false); applyTh(); paintApi(); renderRecent(); loadRemoteIdx();
 const h0 = location.hash.slice(1);
 if (/^[\w-]{11}$/.test(h0)) openVideo(h0);
