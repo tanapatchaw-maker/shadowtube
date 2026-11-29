@@ -2,6 +2,8 @@
 รันโดย GitHub Actions (.github/workflows/fetch.yml)
     python scripts/fetch_transcript.py <youtube-url-or-id> [request-id]
 """
+import base64
+import gzip
 import html
 import json
 import os
@@ -184,6 +186,20 @@ def main():
     DATA.mkdir(exist_ok=True)
     dest = DATA / f"{vid}.json"
 
+    payload = os.environ.get("PAYLOAD", "").strip()
+    if payload:                                   # แอปส่งซับมาให้แล้ว → แค่แปลไทย
+        title, lines = from_payload(payload)
+        th = translate([l["en"] for l in lines])
+        if not any(th):
+            dest.write_text(json.dumps({"ok": False, "id": vid, "req": req, "at": int(time.time()),
+                                        "error": "แปลไทยไม่สำเร็จ ลองใหม่อีกครั้ง"}, ensure_ascii=False), encoding="utf-8")
+            print("TRANSLATE FAILED")
+            return
+        for l, t in zip(lines, th):
+            l["th"] = t
+        save(dest, vid, req, title or title_of(vid), False, lines)
+        return
+
     segs, auto, errors = None, False, []
     for fn in (via_supadata, via_transcript_api, via_ytdlp):
         try:
@@ -214,10 +230,23 @@ def main():
     th = translate([l["en"] for l in lines])
     for l, t in zip(lines, th):
         l["th"] = t
-    title = title_of(vid)
+    save(dest, vid, req, title_of(vid), auto, lines)
+
+
+def from_payload(p):
+    """payload จากแอป: 'gz:<base64 gzip JSON>' หรือ 'js:<base64 JSON>' = {title, lines:[{s,e,en}]}"""
+    kind, b = p.split(":", 1)
+    raw = base64.b64decode(b)
+    if kind == "gz":
+        raw = gzip.decompress(raw)
+    d = json.loads(raw.decode("utf-8"))
+    lines = [{"s": l.get("s"), "e": l.get("e"), "en": str(l.get("en", "")), "th": ""} for l in d.get("lines", [])]
+    return str(d.get("title") or ""), lines
+
+
+def save(dest, vid, req, title, auto, lines):
     dest.write_text(json.dumps({"ok": True, "id": vid, "req": req, "at": int(time.time()), "title": title,
                                 "auto": bool(auto), "lines": lines}, ensure_ascii=False), encoding="utf-8")
-
     idx_path = DATA / "index.json"
     try:
         idx = json.loads(idx_path.read_text(encoding="utf-8"))

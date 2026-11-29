@@ -10,6 +10,10 @@ on:
         description: "request id (แอปใส่ให้เอง เว้นว่างได้)"
         required: false
         default: ""
+      payload:
+        description: "ซับที่แอปส่งมาให้แปล (แอปใส่ให้เอง เว้นว่างได้)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -32,13 +36,14 @@ jobs:
           python-version: "3.12"
 
       - name: Install fallbacks (only when no Supadata key)
-        if: env.SUPADATA_API_KEY == ''
+        if: env.SUPADATA_API_KEY == '' && inputs.payload == ''
         run: pip install --quiet --upgrade youtube-transcript-api yt-dlp
 
       - name: Fetch + translate
         env:
           VIDEO: ${{ inputs.video }}
           REQ: ${{ inputs.req }}
+          PAYLOAD: ${{ inputs.payload }}
         run: python scripts/fetch_transcript.py "$VIDEO" "$REQ"
 
       - name: Commit
