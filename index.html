@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c141b">
+<title>ShadowTube</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0c141b;--pan:#141f28;--pan2:#1b2934;--line:#25343f;--ink:#eef3f6;--soft:#c3ced6;--mute:#8697a4;--acc:#4cc9c0;--acc2:#1f5f5b;--accInk:#04201e;--good:#4fd39a;--mid:#f4c152;--bad:#ff6f6f;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Thai",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+body.watching{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+button,select{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+svg{width:22px;height:22px;fill:currentColor;display:block;flex:none}
+[hidden]{display:none!important}
+.wrap{max-width:760px;margin:0 auto}
+
+/* ---------- home ---------- */
+#home{padding:calc(22px + env(safe-area-inset-top)) 18px 48px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--acc);color:var(--accInk);display:grid;place-items:center}
+.logo svg{width:20px;height:20px}
+.hero h1{font-size:clamp(28px,7.2vw,40px);line-height:1.12;margin:22px 0 8px;text-wrap:balance}
+.hero>p{color:var(--soft);margin:0 0 20px}
+.flow{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 20px;padding:0;list-style:none}
+.flow li{font-size:13.5px;color:var(--soft);background:var(--pan);border:1px solid var(--line);border-radius:999px;padding:4px 12px}
+.urlrow{display:flex;gap:6px;background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:6px}
+.urlrow input{flex:1;background:transparent;border:0;color:var(--ink);font:16px inherit;padding:8px 10px;outline:0}
+.btn{min-height:44px;padding:0 18px;border-radius:12px;background:var(--acc);color:var(--accInk);font-weight:600;white-space:nowrap}
+.btn.ghost{background:var(--pan2);color:var(--ink);border:1px solid var(--line)}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px;border-radius:10px}
+.status{min-height:1.5em;margin:10px 4px 0;color:var(--soft);font-size:14.5px}
+.status.bad{color:var(--bad)}
+.box{background:var(--pan);border:1px solid var(--line);border-radius:16px;margin-top:14px}
+.box>summary{padding:14px 16px;font-weight:600;cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px}
+.box>summary::-webkit-details-marker{display:none}
+.box>summary::after{content:"";margin-left:auto;width:8px;height:8px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg);transition:transform .2s}
+.box[open]>summary::after{transform:rotate(-135deg)}
+.boxin{padding:0 16px 16px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--bad);flex:none}
+.dot.ok{background:var(--good)}
+textarea,.field{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px;font:15px/1.5 inherit}
+textarea{min-height:150px;resize:vertical}
+.field{font-size:16px;min-height:44px}
+.hint{font-size:13.5px;color:var(--mute);margin:8px 0}
+.hint b{color:var(--soft);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+ol.steps{margin:6px 0 10px;padding-left:20px;color:var(--soft);font-size:14px}
+ol.steps li{margin:3px 0}
+.msg{font-size:14px;margin:8px 0 0;color:var(--soft)}
+a{color:var(--acc)}
+.swdict{margin:-4px 0 12px;font-size:14.5px;color:var(--soft)}
+.swdict p{margin:2px 0}.swdict b{color:var(--mute);font-weight:500;margin-right:6px}
+.msg.ok{color:var(--good)}.msg.bad{color:var(--bad)}
+.recent h2{font-size:15px;color:var(--mute);font-weight:600;margin:28px 4px 8px}
+.recent ul{list-style:none;margin:0;padding:0}
+.rc{display:grid;grid-template-columns:116px 1fr;gap:12px;align-items:center;width:100%;text-align:left;padding:8px;border-radius:14px}
+.rc:hover,.rc:active{background:var(--pan)}
+.rc img{width:116px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:var(--pan2)}
+.rc b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600;font-size:15px;line-height:1.35}
+.rc small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+
+/* ---------- watch ---------- */
+.stick{position:sticky;top:0;z-index:5;background:var(--bg);padding-top:env(safe-area-inset-top);box-shadow:0 8px 16px -12px rgba(0,0,0,.6)}
+.vid{position:relative;width:min(100%,calc(40vh * 16 / 9));aspect-ratio:16/9;margin:0 auto;background:#000}
+.vid iframe,#player{position:absolute;inset:0;width:100%;height:100%;border:0}
+.vmsg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px;padding:16px;text-align:center}
+.bar{display:flex;align-items:center;gap:4px;padding:6px 8px 0}
+.ttl{flex:1;font-weight:600;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ic{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;flex:none}
+.ic:active{background:var(--pan2)}
+.info{padding:0 14px 4px 52px;font-size:12.5px;color:var(--mute);min-height:1.4em}
+.info.bad{color:var(--bad);text-decoration:underline}
+.tools{display:flex;gap:8px;padding:6px 12px 10px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line)}
+.tools::-webkit-scrollbar{display:none}
+.tab,.tog,.rate{flex:none;min-height:40px;padding:0 15px;border-radius:999px;border:1px solid var(--line);color:var(--soft);font-weight:500;font-size:15px;display:flex;align-items:center;gap:6px}
+.tab{flex:1 0 auto;justify-content:center}
+.bar .tog,.bar .rate{min-height:36px;padding:0 12px;font-size:14px}
+.bar .rate{width:64px;justify-content:center;text-align:center;text-align-last:center}
+@media (max-width:420px){.tab svg{display:none}.tab{padding:0 12px}}
+.tab svg,.tog svg{width:18px;height:18px}
+.tab[aria-selected=true]{border-color:var(--acc);color:var(--acc);background:rgba(76,201,192,.08)}
+.tog[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.rate{background:var(--bg);appearance:none;-webkit-appearance:none;padding:0 14px}
+.sep{flex:none;width:1px;background:var(--line);margin:6px 2px}
+
+#lines{list-style:none;margin:0;padding:8px 8px}
+.ln{display:grid;grid-template-columns:52px 1fr;gap:6px;padding:12px 10px;border-radius:14px;border:1px solid transparent;cursor:pointer}
+.tm{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums;text-align:left;align-self:start;padding:5px 0 0;min-height:32px;white-space:nowrap}
+.en{margin:0;font-size:19px;line-height:1.45;color:var(--soft);font-weight:500}
+.th{margin:4px 0 0;font-size:15px;color:var(--mute);line-height:1.5;transition:filter .2s}
+.th:empty{display:none}
+.ln.on{background:var(--pan);border-color:#2b4652;box-shadow:inset 3px 0 0 var(--acc)}
+.ln.on .en{color:#fff}.ln.on .th{color:var(--soft)}.ln.on .tm{color:var(--acc);font-weight:600}
+.hide-th .th{filter:blur(6px);-webkit-user-select:none;user-select:none}
+.hide-th .th.show{filter:none}
+.w{border-radius:4px;padding:0 1px;cursor:pointer}
+.w:active{background:var(--acc2)}
+.w.hit{color:var(--good)}
+.w.miss{color:var(--bad);text-decoration:underline wavy rgba(255,111,111,.55);text-underline-offset:4px}
+.empty{color:var(--mute);padding:24px 16px;text-align:center;list-style:none}
+
+.ctrl{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:4px;background:rgba(20,31,40,.94);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:999px;padding:6px 8px;z-index:8;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.ctrl .play{width:60px;height:60px;background:var(--acc);color:var(--accInk)}
+.ctrl .play svg{width:30px;height:30px}
+.ctrl .ic[aria-pressed=true]{color:var(--acc);background:rgba(76,201,192,.12)}
+
+/* shadow */
+.card{margin:14px 12px 6px;background:var(--pan);border:1px solid var(--line);border-radius:20px;padding:16px 16px 18px}
+.meta{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mute)}
+.big-en{font-size:clamp(22px,5.8vw,28px);line-height:1.42;margin:10px 0 6px;font-weight:600;color:#fff}
+.big-th{color:var(--soft);margin:0 0 16px;font-size:16px}
+.acts{display:grid;grid-template-columns:1fr 1.25fr;gap:10px}
+.act{min-height:54px;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:16px;background:var(--pan2);border:1px solid var(--line)}
+.act.mic{background:var(--acc);color:var(--accInk);border-color:transparent}
+.act.mic.rec{background:var(--bad);color:#fff;animation:pulse 1.3s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,111,111,.55)}70%{box-shadow:0 0 0 12px rgba(255,111,111,0)}100%{box-shadow:0 0 0 0 rgba(255,111,111,0)}}
+@media (prefers-reduced-motion:reduce){.act.mic.rec{animation:none}.th{transition:none}}
+.res{display:flex;gap:14px;align-items:center;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.score{font-size:36px;font-weight:700;min-width:86px;font-variant-numeric:tabular-nums;color:var(--mute);line-height:1}
+.score.g{color:var(--good)}.score.m{color:var(--mid)}.score.b{color:var(--bad)}
+.heard{color:var(--soft);font-size:15px;margin:0}
+.nosr{font-size:13.5px;color:var(--mid);margin:12px 0 0}
+#shList{list-style:none;margin:6px 0 0;padding:0 4px}
+.sl{display:flex;gap:10px;align-items:baseline;padding:11px 12px;border-radius:12px;cursor:pointer;font-size:15px;color:var(--soft)}
+.sl.on{color:#fff;background:var(--pan)}
+.sl span{flex:1}
+.chip{flex:none;font-size:12px;padding:1px 9px;border-radius:999px;background:var(--pan2);color:var(--mute);font-variant-numeric:tabular-nums}
+.chip.g{background:rgba(79,211,154,.14);color:var(--good)}.chip.m{background:rgba(244,193,82,.14);color:var(--mid)}.chip.b{background:rgba(255,111,111,.14);color:var(--bad)}
+
+/* vocab */
+.vsec{padding:14px 12px 4px}
+.vhead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 4px 10px}
+.vhead h3{font-size:16px;margin:0}
+.vhead small{color:var(--mute);font-weight:400}
+.vl{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.vi{background:var(--pan);border:1px solid var(--line);border-radius:14px;padding:4px 6px 10px}
+.vrow{display:flex;align-items:center;gap:2px}
+.vw{font-size:18px;font-weight:600}
+.vth{flex:1;color:var(--soft);margin-left:10px;font-size:15.5px;overflow-wrap:anywhere}
+.vex{display:block;width:100%;text-align:left;color:var(--mute);font-size:14px;padding:0 10px 0 46px;line-height:1.5}
+.vex small{display:block;margin-top:2px}
+mark{background:rgba(76,201,192,.22);color:var(--ink);border-radius:3px;padding:0 2px}
+.star.on{color:var(--mid)}
+
+/* sheet + toast */
+.sheetbg{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:min(560px,100%);background:var(--pan);border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;padding:10px 18px calc(22px + env(safe-area-inset-bottom))}
+.grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 10px}
+.swtop{display:flex;align-items:center;gap:6px}
+.swtop h3{flex:1;font-size:28px;margin:0;font-weight:700}
+.swth{font-size:20px;color:var(--acc);margin:4px 0 12px;font-weight:600}
+.swex{background:var(--bg);border-radius:12px;padding:12px;font-size:15px;color:var(--soft)}
+.swex p{margin:0}.swex p+p{margin-top:4px;color:var(--mute)}
+#toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translate(-50%,-160%);background:var(--pan2);border:1px solid var(--line);color:var(--ink);padding:10px 16px;border-radius:12px;font-size:14.5px;z-index:30;width:max-content;max-width:calc(100% - 24px);transition:transform .25s;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+#toast.on{transform:translate(-50%,0)}
+@media (min-width:700px){.ln{grid-template-columns:64px 1fr}.en{font-size:20px}}
+</style>
+</head>
+<body>
+
+<!-- ================= HOME ================= -->
+<main id="home" class="wrap">
+  <div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>ShadowTube</div>
+  <section class="hero">
+    <h1>ฝึกฟัง-พูดภาษาอังกฤษจากคลิป YouTube</h1>
+    <ul class="flow"><li>ซับอังกฤษ + แปลไทย</li><li>แตะคำดูความหมาย</li><li>พูดตาม ให้คะแนน</li><li>เก็บคำศัพท์</li></ul>
+    <form id="urlForm" class="urlrow" autocomplete="off">
+      <input id="url" type="url" inputmode="url" placeholder="วางลิงก์ YouTube เช่น https://youtu.be/…" aria-label="ลิงก์ YouTube">
+      <button class="btn" type="submit">เปิด</button>
+    </form>
+    <p id="status" class="status" role="status"></p>
+  </section>
+
+  <details id="pasteBox" class="box">
+    <summary>ไม่มีซับ? วางซับเอง</summary>
+    <div class="boxin">
+      <p class="hint">ใส่ลิงก์คลิปในช่องด้านบนก่อน แล้ววางข้อความซับตรงนี้ รองรับ <b>.srt / .vtt</b>, ข้อความจาก <b>"Show transcript"</b> ของ YouTube (เวลา 0:37 อยู่หน้าบรรทัด) หรือข้อความล้วนไม่มีเวลาก็ได้ (จะอ่านด้วยเสียงสังเคราะห์แทน)</p>
+      <textarea id="pasteText" placeholder="0:37&#10;Well, I spoke to them.&#10;0:41&#10;And I convinced them."></textarea>
+      <div class="row"><button id="pasteGo" class="btn" type="button">ใช้ซับนี้</button></div>
+    </div>
+  </details>
+
+  <details id="setBox" class="box">
+    <summary><span id="apiDot" class="dot"></span>ตั้งค่าดึงซับอัตโนมัติ (GitHub)</summary>
+    <div class="boxin">
+      <p class="hint">แอปจะสั่ง GitHub Actions ใน repo นี้ให้ดึงซับ + แปลไทย (ประมาณ 1 นาทีต่อคลิป) ใช้ token ครั้งเดียว:</p>
+      <ol class="steps">
+        <li>เปิด <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">สร้าง Fine-grained token</a></li>
+        <li>Repository access: <b>Only select repositories</b> → เลือก <b>shadowtube</b></li>
+        <li>Permissions: <b>Actions</b> = Read and write · <b>Contents</b> = Read-only</li>
+        <li>Generate token → คัดลอกมาวางด้านล่าง</li>
+      </ol>
+      <input id="repoInput" class="field" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ชื่อ repo เช่น yourname/shadowtube" aria-label="GitHub repo">
+      <input id="tokInput" class="field" type="password" autocomplete="off" placeholder="github_pat_…" aria-label="GitHub token" style="margin-top:8px">
+      <div class="row">
+        <button id="ghSave" class="btn sm" type="button">บันทึก + ทดสอบ</button>
+        <button id="clearCache" class="btn sm ghost" type="button">ล้างคลิปที่เก็บไว้</button>
+      </div>
+      <p id="apiMsg" class="msg"></p>
+      <p class="hint">ไม่ใช้ token ก็ได้: เปิด <a id="actLink" href="#" target="_blank" rel="noopener">หน้า Actions</a> → Fetch transcript → Run workflow → วางลิงก์คลิป รอ 1 นาทีแล้วค่อยเปิดคลิปในแอป · token เก็บไว้ในเครื่องนี้เท่านั้น</p>
+    </div>
+  </details>
+
+  <section id="recentWrap" class="recent" hidden>
+    <h2>ดูล่าสุด</h2>
+    <ul id="recentList"></ul>
+  </section>
+</main>
+
+<!-- ================= WATCH ================= -->
+<main id="watch" class="wrap" hidden>
+  <div class="stick">
+    <div class="vid"><div id="player"></div><div id="vmsg" class="vmsg" hidden></div></div>
+    <div class="bar">
+      <button id="back" class="ic" type="button" aria-label="กลับหน้าแรก"><svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button>
+      <div id="vTitle" class="ttl"></div>
+      <button id="thTog" class="tog" type="button" aria-pressed="true" aria-label="แสดงคำแปลไทย">ไทย</button>
+      <select id="rate" class="rate" aria-label="ความเร็ว">
+        <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="0.9">0.9×</option>
+        <option value="1" selected>1×</option><option value="1.25">1.25×</option>
+      </select>
+    </div>
+    <div id="vInfo" class="info"></div>
+    <div class="tools" role="tablist">
+      <button class="tab" role="tab" data-tab="subs" type="button"><svg viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zM4 12h4v2H4zm10 6H4v-2h10zm6 0h-4v-2h4zm0-4H10v-2h10z"/></svg>ซับ + แปล</button>
+      <button class="tab" role="tab" data-tab="shadow" type="button"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg>พูดตาม</button>
+      <button class="tab" role="tab" data-tab="vocab" type="button"><svg viewBox="0 0 24 24"><path d="M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM9 4h2v5l-1-.75L9 9zm9 16H6V4h1v9l3-2.25L13 13V4h5z"/></svg>คำศัพท์</button>
+    </div>
+  </div>
+
+  <section id="paneSubs"><ol id="lines"></ol></section>
+
+  <section id="paneShadow" hidden>
+    <div class="card">
+      <div class="meta"><span id="shPos"></span><span id="shBest"></span></div>
+      <p id="shEn" class="big-en"></p>
+      <p id="shTh" class="big-th"></p>
+      <div class="acts">
+        <button id="btnListen" class="act" type="button"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>ฟังประโยค</button>
+        <button id="btnMic" class="act mic" type="button"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg><span id="micTxt">พูดตาม</span></button>
+      </div>
+      <div class="res"><div id="score" class="score">–</div><p id="heard" class="heard"></p></div>
+      <p id="noSr" class="nosr" hidden>เบราว์เซอร์นี้ไม่รองรับการฟังเสียงพูด — บน iPhone ให้เปิดแอปนี้ใน <b>Safari</b> และเปิด Siri/Dictation ไว้</p>
+    </div>
+    <ol id="shList"></ol>
+  </section>
+
+  <section id="paneVocab" hidden>
+    <div class="vsec">
+      <div class="vhead"><h3>คำน่ารู้ในคลิปนี้</h3><small>เรียงตามความถี่</small></div>
+      <ul id="autoList" class="vl"></ul>
+    </div>
+    <div class="vsec">
+      <div class="vhead"><h3>คลังคำศัพท์ของฉัน <small id="savedN"></small></h3><button id="copyAll" class="btn sm ghost" type="button">คัดลอกทั้งหมด</button></div>
+      <ul id="savedList" class="vl"></ul>
+    </div>
+  </section>
+
+  <div class="ctrl" id="ctrl">
+    <button id="cPrev" class="ic" type="button" aria-label="ประโยคก่อนหน้า"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zm14 0v14L9 12z"/></svg></button>
+    <button id="cRe" class="ic" type="button" aria-label="เล่นประโยคนี้ซ้ำ"><svg viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg></button>
+    <button id="cPlay" class="ic play" type="button" aria-label="เล่น/หยุด"></button>
+    <button id="cNext" class="ic" type="button" aria-label="ประโยคถัดไป"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+    <button id="cLoop" class="ic" type="button" aria-pressed="false" aria-label="วนประโยคนี้"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg></button>
+  </div>
+</main>
+
+<div id="sheetBg" class="sheetbg" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="swWord">
+    <div class="grab"></div>
+    <div class="swtop">
+      <h3 id="swWord"></h3>
+      <button id="swSay" class="ic" type="button" aria-label="ฟังเสียง"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
+      <button id="swStar" class="ic star" type="button" aria-label="บันทึกคำนี้"><svg viewBox="0 0 24 24"><path d="M12 17.3 18.2 21l-1.6-7L22 9.2l-7.2-.6L12 2 9.2 8.6 2 9.2 7.4 14l-1.6 7z"/></svg></button>
+    </div>
+    <p id="swTh" class="swth"></p>
+    <div id="swDict" class="swdict"></div>
+    <div class="swex"><p id="swEx"></p><p id="swExTh"></p></div>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+{
+/* ===== ชื่อ repo (owner/name) — ถ้าเปิดจาก xxx.github.io/<repo>/ แอปจะหาเองอัตโนมัติ ===== */
+const DEFAULT_REPO = '';
+
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+const IC = {
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>',
+  spk: '<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>',
+  star: '<svg viewBox="0 0 24 24"><path d="M12 17.3 18.2 21l-1.6-7L22 9.2l-7.2-.6L12 2 9.2 8.6 2 9.2 7.4 14l-1.6 7z"/></svg>',
+  del: '<svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></svg>'
+};
+
+function detectRepo() {
+  const h = location.hostname;
+  if (!/\.github\.io$/i.test(h)) return '';
+  const seg = location.pathname.split('/').filter(Boolean)[0];
+  return h.split('.')[0] + '/' + (seg && !/\.html?$/i.test(seg) ? seg : h);
+}
+const S = {
+  repo: LS.get('st_repo', '') || DEFAULT_REPO || detectRepo(), token: LS.get('st_tok', ''), dict: LS.get('st_dict', {}),
+  vid: null, title: '', isAuto: false, lines: [], cur: -1, vocab: null, scores: {},
+  tab: 'subs', showTh: LS.get('st_th', true), loop: false, rate: 1, stopAt: null,
+  saved: LS.get('st_vocab', []), words: LS.get('st_words', {}), userScrollAt: 0, sheet: null
+};
+
+let toastT;
+function toast(msg, ms = 3400) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
+
+/* ---------- GitHub (ดึงซับผ่าน Actions) ---------- */
+const gh = (path, opt = {}) => fetch('https://api.github.com/repos/' + S.repo + path, {
+  ...opt, cache: 'no-store',
+  headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + S.token, 'X-GitHub-Api-Version': '2022-11-28', ...(opt.headers || {}) }
+});
+async function loadStatic(path) {                  // ไฟล์ใน repo: ลองจาก Pages ก่อน แล้วค่อย raw.githubusercontent
+  const urls = [path + '?t=' + Date.now()];
+  if (S.repo) urls.push('https://raw.githubusercontent.com/' + S.repo + '/main/' + path + '?t=' + Date.now());
+  for (const u of urls) { try { const r = await fetch(u, { cache: 'no-store' }); if (r.ok) return await r.json(); } catch (e) {} }
+  return null;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function fetchViaActions(id, tok) {
+  const req = Math.random().toString(36).slice(2, 10);
+  const r = await gh('/actions/workflows/fetch.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { video: id, req } }) });
+  if (r.status === 401) throw new Error('token ไม่ถูกต้องหรือหมดอายุ — สร้างใหม่ในตั้งค่า');
+  if (r.status === 403) throw new Error('token ไม่มีสิทธิ์ (ต้องตั้ง Actions = Read and write)');
+  if (r.status === 404) throw new Error('ไม่พบ repo หรือไฟล์ workflow — เช็กชื่อ repo และว่า token เลือก repo นี้');
+  if (!r.ok) throw new Error('สั่ง GitHub Actions ไม่สำเร็จ (' + r.status + ')');
+  const t0 = Date.now();
+  while (Date.now() - t0 < 6 * 60 * 1000) {
+    if (tok !== openToken) throw new Error('cancelled');
+    loading('กำลังดึงซับ + แปลไทยผ่าน GitHub Actions… ' + Math.round((Date.now() - t0) / 1000) + ' วินาที (ปกติ ~1 นาที)');
+    await sleep(5000);
+    try {
+      const c = await gh('/contents/data/' + id + '.json?ref=main', { headers: { Accept: 'application/vnd.github.raw+json' } });
+      if (c.ok) {
+        const j = await c.json();
+        if (j.req === req) { if (j.ok) return j; throw new Error('NO_CAPTIONS: ' + j.error); }
+      }
+    } catch (e) { if (/NO_CAPTIONS/.test(e.message)) throw e; }
+  }
+  throw new Error('รอนานเกินไป — ดูสถานะได้ที่หน้า Actions ใน GitHub');
+}
+
+/* ---------- translate (ในเครื่อง ไม่ต้องมี server) ---------- */
+async function gtx(text, dict) {
+  const u = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=th&hl=th&dt=t' + (dict ? '&dt=bd' : '') + '&q=' + encodeURIComponent(text);
+  const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+const gtxText = j => ((j && j[0]) || []).map(s => (s && s[0]) || '').join('');
+async function mymemory(text) {
+  const r = await fetch('https://api.mymemory.translated.net/get?langpair=en|th&q=' + encodeURIComponent(text.slice(0, 480)));
+  const j = await r.json(); return (j.responseData && j.responseData.translatedText) || '';
+}
+async function translateTexts(texts, onChunk) {
+  const out = new Array(texts.length).fill('');
+  let i = 0;
+  while (i < texts.length) {
+    let j = i, n = 0;
+    while (j < texts.length && (j === i || n + texts[j].length + 1 < 1500)) { n += texts[j].length + 1; j++; }
+    const chunk = texts.slice(i, j).map(t => t || '-');
+    let res = null;
+    try { const parts = gtxText(await gtx(chunk.join('\n'))).split('\n'); if (parts.length === chunk.length) res = parts; } catch (e) {}
+    if (!res) {
+      res = [];
+      for (const t of chunk) { let v = ''; try { v = gtxText(await gtx(t)); } catch (e) { try { v = await mymemory(t); } catch (e2) {} } res.push(v); }
+    }
+    res.forEach((v, k) => { out[i + k] = String(v || '').trim(); });
+    onChunk && onChunk(i, j, out);
+    i = j;
+  }
+  return out;
+}
+async function lookupWord(w) {
+  try {
+    const j = await gtx(w, true);
+    const d = Array.isArray(j[1]) ? j[1].map(e => ({ p: e[0], t: (e[1] || []).slice(0, 5) })).filter(e => e.t.length) : [];
+    return { m: gtxText(j), d };
+  } catch (e) {
+    try { return { m: await mymemory(w), d: [] }; } catch (e2) { return null; }
+  }
+}
+
+/* ---------- parsing ---------- */
+function parseId(u) {
+  u = (u || '').trim();
+  if (/^[\w-]{11}$/.test(u)) return u;
+  const m = u.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/|\/v\/)([\w-]{11})/);
+  return m ? m[1] : null;
+}
+const toSec = t => t.replace(',', '.').split(':').map(Number).reduce((a, b) => a * 60 + b, 0);
+
+function mergeSegs(segs) {
+  const out = []; let c = null;
+  for (const g of segs) {
+    const t = String(g.text || '').replace(/\s+/g, ' ').trim();
+    if (!t) continue;
+    const st = +g.start, en = +g.start + (+g.dur || 2);
+    if (c && (c.en.length + t.length > 120 || en - c.s > 10)) { out.push(c); c = null; }   // ไม่ให้ประโยคยาวเกินไปสำหรับพูดตาม
+    if (!c) c = { s: st, e: en, en: t };
+    else { c.en += ' ' + t; c.e = Math.max(c.e, en); }
+    if (/[.?!…]["'”’)\]]*$/.test(c.en) || c.en.length > 110 || c.e - c.s > 9) { out.push(c); c = null; }
+  }
+  if (c) out.push(c);
+  for (let i = 0; i < out.length - 1; i++) {
+    const nx = out[i + 1].s;
+    if (nx > out[i].s) out[i].e = Math.min(out[i].e, nx);
+  }
+  return out.map(l => ({ s: +l.s.toFixed(2), e: +l.e.toFixed(2), en: l.en, th: '' }));
+}
+
+function splitSentences(txt) {
+  const parts = txt.match(/[^.?!]+[.?!]+["'”’)\]]*|[^.?!]+$/g) || [txt];
+  return parts.map(s => s.trim()).filter(Boolean);
+}
+
+function parsePasted(txt) {
+  const rows = String(txt || '').replace(/\r/g, '').split('\n').map(s => s.replace(/<[^>]+>/g, '').trim());
+  const T = '((?:\\d{1,2}:)?\\d{1,2}:\\d{2}(?:[.,]\\d{1,3})?)';
+  const reArrow = new RegExp('^' + T + '\\s*-->\\s*' + T);
+  const reStamp = new RegExp('^[\\[(]?' + T + '[\\])]?\\s*[-–:]?\\s*(.*)$');
+  const reWords = /^(\d+\s*(hours?|minutes?|seconds?|ชั่วโมง|นาที|วินาที),?\s*)+$/i;
+  const segs = []; const loose = []; let cur = null;
+  for (const r of rows) {
+    if (!r || /^(WEBVTT|NOTE\b|Kind:|Language:)/i.test(r) || /^\d+$/.test(r) || reWords.test(r)) continue;
+    let m;
+    if ((m = r.match(reArrow))) { cur = { start: toSec(m[1]), end: toSec(m[2]), text: '' }; segs.push(cur); continue; }
+    if ((m = r.match(reStamp))) { cur = { start: toSec(m[1]), end: null, text: m[2] || '' }; segs.push(cur); continue; }
+    if (cur) cur.text += (cur.text ? ' ' : '') + r; else loose.push(r);
+  }
+  if (segs.length) {
+    const clean = segs.filter(s => s.text.trim());
+    clean.forEach((s, k) => { if (s.end == null) s.end = clean[k + 1] ? clean[k + 1].start : s.start + 4; });
+    const ded = [];
+    for (const s of clean) { const p = ded[ded.length - 1]; if (p && p.text === s.text) { p.end = s.end; continue; } ded.push(s); }
+    return mergeSegs(ded.map(s => ({ start: s.start, dur: Math.max(0.5, s.end - s.start), text: s.text })));
+  }
+  const all = loose.join(' ').replace(/\s+/g, ' ').trim();
+  return all ? splitSentences(all).map(en => ({ s: null, e: null, en, th: '' })) : [];
+}
+
+/* ---------- vocabulary ---------- */
+const COMMON = new Set(`the be to of and a in that have it for not on with he as you do at this but his by from they we say her she or an will my one all would there their what so up out if about who get which go me when make can like time no just him know take people into year your good some could them see other than then now look only come its over think also back after use two how our work first well way even new want because any these give day most us is are was were been being has had did does doing done said says saying got gets getting going gone went made makes making knew known thought thinking took taken taking came coming saw seen looking looked looks wants wanted gave given used using very really much many more lot lots thing things something anything nothing everything someone anyone everyone somebody anybody nobody here where why yes yeah okay oh um uh hmm right little big great long old own same last next never always still again too down off should must might may shall need needs needed let tell told telling put mean means meant keep kept call called calling try tried trying ask asked feel felt seem seemed leave left help talk talked talking turn turned start started show showed hear heard play played run move moved live lived believe bring brought happen happened write wrote sit stand lose lost pay paid meet met include continue set learn change changed lead understand watch stop create speak spoke read allow add spend grow open walk win offer remember love loved consider appear buy bought wait serve die send sent expect build built stay fall cut reach kill remain man men woman women child children world life hand hands part place case week weeks company system program question government number numbers night point home water room mother area money story fact month months study book eye eyes job word words business issue side kind head house service friend friends father power hour hours game line end member law car city community name president team minute minutes idea kid kids body information school face others level office door health person art war history party result morning reason research girl girls boy boys guy guys moment air teacher force education best better sure high different small large important young few public bad able every each both between under while though although through during without before against around among those such another whole real probably maybe actually already enough quite almost often sometimes today tonight tomorrow yesterday ago early late later soon once twice until since ever else instead rather pretty sort stuff gonna wanna gotta three four five six seven eight nine ten eleven twelve twenty thirty forty fifty sixty hundred thousand million billion second third half applause music laughter laughs laughing thank thanks please hello bye sorry also true false free full fine nice cool hard easy worst top bottom front behind inside outside above below near far away together alone along across beyond within upon onto toward towards whether either neither nor yet ones whose whom whatever whenever wherever however therefore itself himself herself themselves myself yourself ourselves mine yours ours theirs family mom dad brother sister husband wife baby country state town street road money dollar dollars percent black white red blue green yellow color happy different week today year everybody anyway definitely exactly absolutely basically literally totally especially usually certainly simply clearly obviously already finally recently later really very kinda sorta like just yeah okay alright gonna point course course thing guess start stuff talking hear means wait`.split(/\s+/));
+function bases(w) {
+  const r = [];
+  if (w.endsWith('ies')) r.push(w.slice(0, -3) + 'y');
+  if (w.endsWith('es')) r.push(w.slice(0, -2));
+  if (w.endsWith('s')) r.push(w.slice(0, -1));
+  if (w.endsWith('ing')) r.push(w.slice(0, -3), w.slice(0, -3) + 'e', w.slice(0, -4));
+  if (w.endsWith('ed')) r.push(w.slice(0, -2), w.slice(0, -1), w.slice(0, -3));
+  if (w.endsWith('ly')) r.push(w.slice(0, -2));
+  if (w.endsWith('er')) r.push(w.slice(0, -2), w.slice(0, -1));
+  return r.filter(b => b.length > 2);
+}
+function extractVocab(lines) {
+  const cnt = new Map(), first = new Map(), lower = new Set();
+  lines.forEach((L, i) => {
+    for (const raw of L.en.split(/[\s—–\-/]+/)) {
+      const core = raw.replace(/^[^A-Za-z]+|[^A-Za-z']+$/g, '');
+      const w = core.toLowerCase();
+      if (!w || /[^a-z]/.test(w) || w.length < 4) continue;
+      if (core[0] === w[0]) lower.add(w);
+      if (COMMON.has(w) || bases(w).some(b => COMMON.has(b))) continue;
+      cnt.set(w, (cnt.get(w) || 0) + 1);
+      if (!first.has(w)) first.set(w, i);
+    }
+  });
+  for (const w of [...cnt.keys()]) {               // รวมรูปพหูพจน์/กริยา เข้ากับรากศัพท์
+    const b = bases(w).find(x => cnt.has(x));
+    if (b) { cnt.set(b, cnt.get(b) + cnt.get(w)); cnt.delete(w); }
+  }
+  return [...cnt]
+    .filter(([w]) => lower.has(w) || bases(w).some(b => lower.has(b)))      // ตัดชื่อเฉพาะที่ขึ้นต้นตัวใหญ่ตลอด
+    .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)
+    .slice(0, 40)
+    .map(([w, n]) => ({ w, n, i: first.get(w) }));
+}
+function hl(sentence, word) {
+  const parts = String(sentence).split(new RegExp('\\b(' + word.replace(/[^a-z']/gi, '') + "[a-z']*)", 'i'));
+  return parts.map((p, k) => k % 2 ? '<mark>' + esc(p) + '</mark>' : esc(p)).join('');
+}
+const wordsHtml = s => String(s).split(/(\s+)/).map(t => /^\s+$/.test(t) || !t ? t : '<span class="w">' + esc(t) + '</span>').join('');
+
+/* ---------- speech (TTS) ---------- */
+let voice = null;
+function pickVoice() {
+  try {
+    const vs = speechSynthesis.getVoices();
+    voice = vs.find(v => /en[-_]US/i.test(v.lang) && /Samantha|Google US|Aria|Jenny|Ava|Allison/i.test(v.name)) || vs.find(v => /en[-_]US/i.test(v.lang)) || vs.find(v => /^en/i.test(v.lang)) || null;
+  } catch (e) {}
+}
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', pickVoice); }
+function speak(text, rate) {
+  if (!('speechSynthesis' in window)) { toast('อุปกรณ์นี้ไม่รองรับเสียงสังเคราะห์'); return; }
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; if (voice) u.voice = voice; u.rate = rate || Math.min(1, S.rate) * 0.95; speechSynthesis.speak(u); } catch (e) {}
+}
+
+/* ---------- YouTube player ---------- */
+let P = null, ytReady = false, ytPromise = null;
+function loadYT() {
+  if (window.YT && YT.Player) return Promise.resolve();
+  if (ytPromise) return ytPromise;
+  ytPromise = new Promise((res, rej) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { prev && prev(); res(); };
+    const s = document.createElement('script');
+    s.src = 'https://www.youtube.com/iframe_api';
+    s.onerror = () => { ytPromise = null; rej(new Error('load')); };
+    document.head.appendChild(s);
+    setTimeout(() => rej(new Error('timeout')), 15000);
+  });
+  return ytPromise;
+}
+function vmsg(t) { const m = $('#vmsg'); m.textContent = t || ''; m.hidden = !t; }
+async function initPlayer(id) {
+  vmsg('');
+  try { await loadYT(); } catch (e) { vmsg('โหลดวิดีโอไม่ได้ — ยังใช้ซับ, พูดตาม และคำศัพท์ได้ (เสียงสังเคราะห์)'); return; }
+  if (S.vid !== id) return;
+  if (P && P.cueVideoById) { try { P.cueVideoById(id); P.setPlaybackRate(S.rate); } catch (e) {} return; }
+  P = new YT.Player('player', {
+    videoId: id,
+    playerVars: { playsinline: 1, rel: 0, modestbranding: 1, cc_load_policy: 0, iv_load_policy: 3 },
+    events: {
+      onReady: () => {
+        ytReady = true;
+        try { P.setPlaybackRate(S.rate); } catch (e) {}
+        if (!S.title) { try { const t = P.getVideoData().title; if (t) { S.title = t; $('#vTitle').textContent = t; saveVideo(); } } catch (e) {} }
+      },
+      onStateChange: e => setPlayIcon(e.data === 1),
+      onError: () => vmsg('คลิปนี้เล่นในแอปอื่นไม่ได้ (เจ้าของปิดการฝัง) — ยังฝึกด้วยซับได้')
+    }
+  });
+}
+const hasP = () => ytReady && P && typeof P.seekTo === 'function';
+const timed = () => S.lines.length > 0 && S.lines[0].s != null;
+function isPlaying() { try { return hasP() && P.getPlayerState() === 1; } catch (e) { return false; } }
+function pause() { try { hasP() && P.pauseVideo(); } catch (e) {} }
+function setPlayIcon(on) { $('#cPlay').innerHTML = on ? IC.pause : IC.play; }
+
+function playFrom(i, once) {
+  const L = S.lines[i]; if (!L) return;
+  setCur(i, true);
+  if (hasP() && L.s != null) {
+    S.stopAt = once ? L.e : null; S.stopFrom = L.s; S.stopSet = Date.now();
+    try { P.seekTo(L.s, true); P.playVideo(); } catch (e) {}
+  } else speak(L.en);
+}
+function go(d) {
+  const i = Math.max(0, Math.min(S.lines.length - 1, S.cur + d));
+  playFrom(i, S.tab === 'shadow');
+}
+function findLine(t) {
+  let lo = 0, hi = S.lines.length - 1, ans = 0;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (S.lines[mid].s <= t + 0.05) { ans = mid; lo = mid + 1; } else hi = mid - 1; }
+  return ans;
+}
+setInterval(() => {
+  if (!hasP() || !timed() || $('#watch').hidden) return;
+  let t; try { t = P.getCurrentTime(); } catch (e) { return; }
+  if (S.stopAt != null) {                         // โหมดเล่นทีละประโยค: ค้างประโยคเดิมไว้ แล้วหยุดเมื่อจบ
+    const fresh = Date.now() - S.stopSet < 700;
+    if (t >= S.stopAt && t < S.stopAt + 1.5) { S.stopAt = null; pause(); return; }
+    if (!fresh && (t > S.stopAt + 1.5 || t < S.stopFrom - 1)) S.stopAt = null;   // ผู้ใช้เลื่อนไปที่อื่นเอง
+    else return;
+  }
+  if (!isPlaying()) return;                       // ตอนหยุด ไม่เปลี่ยนประโยค
+  const L = S.lines[S.cur];
+  if (S.loop && L) {
+    if (t >= L.e - 0.05 && t < L.e + 1.5) { try { P.seekTo(L.s, true); } catch (e) {} return; }
+    if (t >= L.s - 0.5 && t < L.e) return;
+  }
+  const i = findLine(t);
+  if (i !== S.cur) setCur(i, true);
+}, 120);
+
+/* ---------- views ---------- */
+function showHome() {
+  openToken++; stopAll();
+  $('#home').hidden = false; $('#watch').hidden = true; document.body.classList.remove('watching');
+  renderRecent(); paintApi();
+}
+function showWatch() { $('#home').hidden = true; $('#watch').hidden = false; document.body.classList.add('watching'); window.scrollTo(0, 0); }
+function stopAll() { pause(); S.stopAt = null; stopRec(); try { speechSynthesis.cancel(); } catch (e) {} closeSheet(); }
+function setStatus(t, bad) { const s = $('#status'); s.textContent = t || ''; s.classList.toggle('bad', !!bad); }
+function setInfo(t, bad) {
+  const el = $('#vInfo');
+  el.textContent = t != null ? t : [S.isAuto ? 'ซับอัตโนมัติ' : 'ซับ', S.lines.length + ' ประโยค', timed() ? '' : 'ไม่มีเวลา (ใช้เสียงสังเคราะห์)'].filter(Boolean).join(' · ');
+  el.classList.toggle('bad', !!bad);
+}
+function setTab(t) {
+  S.tab = t;
+  $$('.tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+  $('#paneSubs').hidden = t !== 'subs'; $('#paneShadow').hidden = t !== 'shadow'; $('#paneVocab').hidden = t !== 'vocab';
+  $('#ctrl').hidden = t === 'vocab';
+  if (S.cur < 0 && S.lines.length) setCur(0, false);
+  if (t === 'shadow') { renderShadowCard(); window.scrollTo(0, 0); }
+  if (t === 'vocab') { window.scrollTo(0, 0); renderVocab(); }
+  if (t === 'subs') { const el = $('#lines .ln.on'); el && scrollToEl(el); }
+}
+function scrollToEl(el) {
+  const h = $('.stick').offsetHeight;
+  const y = window.scrollY + el.getBoundingClientRect().top - h - 16;
+  window.scrollTo({ top: Math.max(0, y), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
+/* ---------- open a video ---------- */
+let openToken = 0;
+async function openVideo(id, pasted) {
+  const tok = ++openToken;
+  stopAll();
+  Object.assign(S, { vid: id, lines: [], cur: -1, vocab: null, title: '', isAuto: false, scores: LS.get('st_sc_' + id, {}) });
+  if (location.hash.slice(1) !== id) location.hash = id;
+  showWatch(); setTab('subs');
+  $('#lines').innerHTML = '<li class="empty">กำลังโหลดซับ…</li>'; $('#shList').innerHTML = '';
+  $('#vTitle').textContent = 'กำลังโหลด…'; setInfo('');
+  initPlayer(id);
+  let data = pasted ? { id, title: '', auto: false, lines: pasted } : LS.get('st_v_' + id, null);
+  if (pasted) { const old = LS.get('st_v_' + id, null); if (old) data.title = old.title; }
+  if (!data) {
+    loading('กำลังหาซับ…');
+    const st = await loadStatic('data/' + id + '.json');
+    if (tok !== openToken) return;
+    if (st && st.ok) data = st;
+    else if (S.token && S.repo) {
+      try { data = await fetchViaActions(id, tok); }
+      catch (e) { if (tok === openToken) failToHome(id, e.message); return; }
+      if (tok !== openToken) return;
+    } else { failToHome(id, st && st.error ? 'NO_CAPTIONS: ' + st.error : 'NEED_SETUP'); return; }
+  }
+  S.title = data.title || S.title; S.isAuto = !!data.auto; S.lines = data.lines || []; S.vocab = data.vocab || null;
+  $('#vTitle').textContent = S.title || 'YouTube · ' + id;
+  renderLines(); setCur(0, false); setInfo();
+  saveVideo();
+  translateMissing(tok);
+}
+function loading(t) { const el = $('#lines .empty'); if (el) el.textContent = t; }
+function failToHome(id, msg) {
+  location.hash = ''; showHome();
+  $('#url').value = 'https://youtu.be/' + id;
+  if (msg === 'NEED_SETUP') {
+    setStatus('ยังไม่มีซับของคลิปนี้ในคลัง — ตั้งค่า token ด้านล่างให้แอปดึงซับเอง หรือใช้ "วางซับเอง"', true);
+    $('#setBox').open = true;
+  } else {
+    setStatus(/NO_CAPTIONS/.test(msg) ? msg.replace(/^.*NO_CAPTIONS:\s*/, '') : 'ดึงซับไม่สำเร็จ: ' + msg, true);
+    $('#pasteBox').open = true;
+  }
+}
+async function translateMissing(tok) {
+  const idx = S.lines.map((l, i) => l.th ? -1 : i).filter(i => i >= 0);
+  if (!idx.length) return;
+  setInfo('กำลังแปลไทย…');
+  await translateTexts(idx.map(i => S.lines[i].en), (a, b, out) => {
+    if (tok !== openToken) return;
+    for (let k = a; k < b; k++) { S.lines[idx[k]].th = out[k]; paintTh(idx[k]); }
+    setInfo('กำลังแปลไทย ' + b + '/' + idx.length + '…');
+  });
+  if (tok !== openToken) return;
+  saveVideo();
+  const miss = idx.filter(i => !S.lines[i].th).length;
+  if (miss) setInfo('แปลไม่ได้ ' + miss + ' ประโยค — แตะเพื่อลองใหม่', true); else setInfo();
+}
+function saveVideo() {
+  if (!S.vid || !S.lines.length) return;
+  const data = { id: S.vid, title: S.title, auto: S.isAuto, lines: S.lines, vocab: S.vocab };
+  let r = LS.get('st_recent', []).filter(v => v.id !== S.vid);
+  let ok = LS.set('st_v_' + S.vid, data);
+  for (let k = r.length - 1; !ok && k >= 0; k--) { LS.del('st_v_' + r[k].id); LS.del('st_sc_' + r[k].id); r.splice(k, 1); ok = LS.set('st_v_' + S.vid, data); }
+  r.unshift({ id: S.vid, title: S.title, n: S.lines.length, done: Object.keys(S.scores).length, at: Date.now() });
+  r.slice(15).forEach(v => { LS.del('st_v_' + v.id); LS.del('st_sc_' + v.id); });
+  LS.set('st_recent', r.slice(0, 15));
+}
+
+/* ---------- render: subtitles ---------- */
+function renderLines() {
+  $('#lines').innerHTML = S.lines.length ? S.lines.map((L, i) =>
+    `<li class="ln" data-i="${i}"><button class="tm" type="button" tabindex="-1">${L.s == null ? '•' : fmt(L.s)}</button><div class="tx"><p class="en">${wordsHtml(L.en)}</p><p class="th">${esc(L.th)}</p></div></li>`).join('')
+    : '<li class="empty">ไม่มีข้อความซับ</li>';
+  renderShList();
+}
+function paintTh(i) {
+  const el = $(`#lines .ln[data-i="${i}"] .th`); if (el) el.textContent = S.lines[i].th;
+  if (i === S.cur && S.tab === 'shadow') $('#shTh').textContent = S.lines[i].th;
+}
+function setCur(i, scroll) {
+  if (i < 0 || i >= S.lines.length) return;
+  const prev = S.cur; S.cur = i;
+  if (prev !== i) {
+    $$(`[data-i="${prev}"].on`).forEach(el => el.classList.remove('on'));
+    if (S.tab === 'shadow') renderShadowCard();
+  }
+  const el = $(`#lines .ln[data-i="${i}"]`), sl = $(`#shList .sl[data-i="${i}"]`);
+  el && el.classList.add('on'); sl && sl.classList.add('on');
+  if (scroll && Date.now() - S.userScrollAt > 3500) {
+    if (S.tab === 'subs' && el) scrollToEl(el);
+  }
+}
+
+/* ---------- shadowing ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, recOn = false, recTimer = null;
+const EQ = { okay: 'ok', alright: 'allright', cannot: 'cant', percent: '%' };
+const normW = t => { const w = t.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9']/g, '').replace(/'/g, ''); return EQ[w] || w; };
+function align(a, b) {
+  const n = a.length, m = b.length, dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const hit = new Array(n).fill(false); let i = 0, j = 0;
+  while (i < n && j < m) { if (a[i] === b[j]) { hit[i] = true; i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++; }
+  return hit;
+}
+const band = p => p >= 85 ? 'g' : p >= 60 ? 'm' : 'b';
+function renderShadowCard() {
+  const L = S.lines[S.cur]; if (!L) return;
+  $('#shPos').textContent = 'ประโยค ' + (S.cur + 1) + ' / ' + S.lines.length;
+  const b = S.scores[S.cur]; $('#shBest').textContent = b != null ? 'ดีที่สุด ' + b + '%' : '';
+  $('#shEn').innerHTML = wordsHtml(L.en);
+  $('#shTh').textContent = L.th || '';
+  $('#score').textContent = '–'; $('#score').className = 'score';
+  $('#heard').textContent = 'กด "ฟังประโยค" แล้วกด "พูดตาม" พูดให้ครบประโยค';
+  $('#noSr').hidden = !!SR;
+}
+function renderShList() {
+  $('#shList').innerHTML = S.lines.map((L, i) => {
+    const sc = S.scores[i];
+    return `<li class="sl${i === S.cur ? ' on' : ''}" data-i="${i}"><span>${esc(L.en)}</span><b class="chip ${sc != null ? band(sc) : ''}">${sc != null ? sc + '%' : '—'}</b></li>`;
+  }).join('');
+}
+function scoreLine(i, said) {
+  const L = S.lines[i]; if (!L) return;
+  const toks = L.en.replace(/[-–—]/g, ' ').split(/\s+/).filter(Boolean);
+  const tn = toks.map(normW);
+  const sw = said.replace(/[-–—]/g, ' ').split(/\s+/).map(normW).filter(Boolean);
+  const idx = tn.map((w, k) => w ? k : -1).filter(k => k >= 0);
+  const hit = align(idx.map(k => tn[k]), sw);
+  const ok = new Set(idx.filter((k, n) => hit[n]));
+  const pct = idx.length ? Math.round(ok.size / idx.length * 100) : 0;
+  if (i === S.cur) {
+    $('#shEn').innerHTML = toks.map((t, k) => `<span class="w ${tn[k] ? (ok.has(k) ? 'hit' : 'miss') : ''}">${esc(t)}</span>`).join(' ');
+    $('#score').textContent = pct + '%'; $('#score').className = 'score ' + band(pct);
+    $('#heard').textContent = 'ได้ยินว่า: "' + said + '"' + (pct >= 85 ? ' — เยี่ยม!' : pct >= 60 ? ' — ใกล้แล้ว ลองอีกครั้ง' : ' — ฟังอีกรอบแล้วลองใหม่');
+  }
+  if (S.scores[i] == null || pct > S.scores[i]) {
+    S.scores[i] = pct; LS.set('st_sc_' + S.vid, S.scores);
+    $('#shBest').textContent = 'ดีที่สุด ' + pct + '%';
+    const chip = $(`#shList .sl[data-i="${i}"] .chip`); if (chip) { chip.textContent = pct + '%'; chip.className = 'chip ' + band(pct); }
+  }
+}
+function setMic(on) { $('#btnMic').classList.toggle('rec', on); $('#micTxt').textContent = on ? 'แตะเพื่อหยุด' : 'พูดตาม'; }
+function stopRec() { clearTimeout(recTimer); if (rec && recOn) { try { rec.stop(); } catch (e) {} } }
+function startRec() {
+  if (!SR) { $('#noSr').hidden = false; toast('เบราว์เซอร์นี้ฟังเสียงไม่ได้ — ใช้ Safari บน iPhone หรือ Chrome'); return; }
+  if (recOn) { stopRec(); return; }
+  const i = S.cur, L = S.lines[i]; if (!L) return;
+  pause(); S.stopAt = null; try { speechSynthesis.cancel(); } catch (e) {}
+  let fin = '', mid = '';
+  rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+  rec.onresult = e => {
+    fin = ''; mid = '';
+    for (let k = 0; k < e.results.length; k++) { const r = e.results[k]; if (r.isFinal) fin += r[0].transcript + ' '; else mid += r[0].transcript + ' '; }
+    $('#heard').textContent = (fin + mid).trim() || '…';
+    const said = (fin + mid).trim().split(/\s+/).length, need = L.en.split(/\s+/).length;
+    if (said >= need + 2) stopRec();                                   // พูดครบประโยคแล้ว หยุดเอง
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('ไม่ได้รับสิทธิ์ไมโครโฟน — อนุญาตใน Settings > Safari > Microphone (และเปิด Siri & Dictation)', 5000);
+    else if (e.error !== 'no-speech' && e.error !== 'aborted') toast('ฟังไม่สำเร็จ: ' + e.error);
+  };
+  rec.onend = () => {
+    recOn = false; clearTimeout(recTimer); setMic(false);
+    const said = (fin + ' ' + mid).replace(/\s+/g, ' ').trim();
+    if (said) scoreLine(i, said); else if (i === S.cur) $('#heard').textContent = 'ไม่ได้ยินเสียง — แตะ "พูดตาม" แล้วลองใหม่';
+  };
+  try { rec.start(); recOn = true; setMic(true); $('#heard').textContent = 'กำลังฟัง… พูดได้เลย'; }
+  catch (e) { toast('เริ่มฟังไม่ได้ ลองใหม่อีกครั้ง'); return; }
+  const dur = L.e != null ? (L.e - L.s) : L.en.split(/\s+/).length * 0.45;
+  recTimer = setTimeout(stopRec, Math.min(25000, dur * 1000 * 2 + 4000));
+}
+
+/* ---------- vocabulary ---------- */
+const isSaved = w => S.saved.some(v => v.w === w);
+function toggleSave(w, th, i) {
+  if (isSaved(w)) S.saved = S.saved.filter(v => v.w !== w);
+  else { const L = S.lines[i] || {}; S.saved.unshift({ w, th: th || S.words[w] || '', ex: L.en || '', exTh: L.th || '', vid: S.vid, at: Date.now() }); }
+  LS.set('st_vocab', S.saved);
+  return isSaved(w);
+}
+async function renderVocab() {
+  renderSaved();
+  if (!S.vocab) {
+    const c = extractVocab(S.lines);
+    S.vocab = c.map(x => ({ w: x.w, n: x.n, i: x.i, th: S.words[x.w] || '' }));
+    paintAuto();
+    const need = S.vocab.filter(v => !v.th);
+    if (need.length) {
+      const tok = openToken;
+      const th = await translateTexts(need.map(v => v.w));
+      if (tok !== openToken) return;
+      need.forEach((v, k) => { v.th = th[k] || ''; if (v.th) S.words[v.w] = v.th; });
+      LS.set('st_words', S.words); saveVideo();
+      if (!th.some(Boolean)) toast('แปลคำศัพท์ไม่สำเร็จ (เช็กอินเทอร์เน็ต)');
+    }
+  }
+  paintAuto();
+}
+function paintAuto() {
+  const list = S.vocab || [];
+  $('#autoList').innerHTML = list.length ? list.map((v, k) => {
+    const L = S.lines[v.i];
+    return `<li class="vi"><div class="vrow"><button class="ic" type="button" data-say="${esc(v.w)}" aria-label="ฟังเสียง">${IC.spk}</button><b class="vw">${esc(v.w)}</b><span class="vth">${esc(v.th || '…')}</span><button class="ic star${isSaved(v.w) ? ' on' : ''}" type="button" data-save="${k}" aria-label="บันทึก">${IC.star}</button></div>${L ? `<button class="vex" type="button" data-go="${v.i}">${hl(L.en, v.w)}</button>` : ''}</li>`;
+  }).join('') : '<li class="empty">ยังไม่พบคำที่น่าสนใจในคลิปนี้</li>';
+}
+function renderSaved() {
+  $('#savedN').textContent = S.saved.length ? '(' + S.saved.length + ')' : '';
+  $('#savedList').innerHTML = S.saved.length ? S.saved.map((v, k) =>
+    `<li class="vi"><div class="vrow"><button class="ic" type="button" data-say="${esc(v.w)}" aria-label="ฟังเสียง">${IC.spk}</button><b class="vw">${esc(v.w)}</b><span class="vth">${esc(v.th)}</span><button class="ic" type="button" data-del="${k}" aria-label="ลบ">${IC.del}</button></div>${v.ex ? `<div class="vex">${hl(v.ex, v.w)}${v.exTh ? '<small>' + esc(v.exTh) + '</small>' : ''}</div>` : ''}</li>`).join('')
+    : '<li class="empty">แตะ ☆ ข้างคำ หรือแตะคำในซับ เพื่อเก็บไว้ทบทวน</li>';
+}
+
+/* ---------- word sheet ---------- */
+async function openWord(raw, i) {
+  const w = raw.toLowerCase().replace(/[’]/g, "'").replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
+  if (!w) return;
+  pause();
+  S.sheet = { w, i };
+  const L = S.lines[i] || {};
+  $('#swWord').textContent = w;
+  $('#swTh').textContent = S.words[w] || 'กำลังแปล…';
+  paintDict(w);
+  $('#swEx').innerHTML = L.en ? hl(L.en, w) : ''; $('#swExTh').textContent = L.th || '';
+  $('#swStar').classList.toggle('on', isSaved(w));
+  $('#sheetBg').hidden = false;
+  speak(w, 0.85);
+  if (!S.words[w] || !S.dict[w]) {
+    const r = await lookupWord(w);
+    if (r) {
+      if (r.m) S.words[w] = r.m;
+      S.dict[w] = r.d; LS.set('st_words', S.words); LS.set('st_dict', S.dict);
+    }
+    if (S.sheet && S.sheet.w === w) { $('#swTh').textContent = S.words[w] || 'แปลไม่สำเร็จ (เช็กอินเทอร์เน็ต)'; paintDict(w); }
+  }
+}
+function paintDict(w) {
+  const d = S.dict[w] || [];
+  $('#swDict').innerHTML = d.map(e => '<p><b>' + esc(e.p) + '</b>' + esc(e.t.join(', ')) + '</p>').join('');
+}
+function closeSheet() { $('#sheetBg').hidden = true; S.sheet = null; }
+
+/* ---------- home: recent + settings ---------- */
+let remoteIdx = [];
+async function loadRemoteIdx() {
+  const j = await loadStatic('data/index.json');
+  if (Array.isArray(j)) { remoteIdx = j; renderRecent(); }
+}
+function renderRecent() {
+  const local = LS.get('st_recent', []), seen = new Set(local.map(v => v.id));
+  const r = [...local, ...remoteIdx.filter(v => v && /^[\w-]{11}$/.test(v.id) && !seen.has(v.id))];
+  $('#recentWrap').hidden = !r.length;
+  $('#recentList').innerHTML = r.map(v => `<li><button class="rc" type="button" data-id="${esc(v.id)}"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'"><span><b>${esc(v.title || v.id)}</b><small>${v.n} ประโยค${v.done ? ' · พูดตามแล้ว ' + v.done : ''}</small></span></button></li>`).join('');
+}
+function paintApi() {
+  $('#apiDot').classList.toggle('ok', !!(S.repo && S.token));
+  $('#repoInput').value = S.repo || ''; $('#tokInput').value = S.token || '';
+  $('#actLink').href = S.repo ? 'https://github.com/' + S.repo + '/actions/workflows/fetch.yml' : 'https://github.com';
+}
+function apiMsg(t, cls) { const m = $('#apiMsg'); m.textContent = t; m.className = 'msg ' + (cls || ''); }
+
+/* ---------- events ---------- */
+$('#urlForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const id = parseId($('#url').value);
+  if (!id) { setStatus('ลิงก์ไม่ถูกต้อง — ต้องเป็นลิงก์ YouTube เช่น https://youtu.be/xxxxxxxxxxx', true); return; }
+  setStatus(''); openVideo(id);
+});
+$('#pasteGo').addEventListener('click', () => {
+  const id = parseId($('#url').value);
+  if (!id) { setStatus('ใส่ลิงก์ YouTube ในช่องด้านบนก่อน', true); $('#url').focus(); return; }
+  const lines = parsePasted($('#pasteText').value);
+  if (!lines.length) { setStatus('ยังไม่มีข้อความซับ', true); return; }
+  LS.del('st_sc_' + id); setStatus('');
+  openVideo(id, lines);
+});
+$('#ghSave').addEventListener('click', async () => {
+  const repo = $('#repoInput').value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$|\/+$/g, '');
+  const tk = $('#tokInput').value.trim();
+  if (repo && !/^[\w.-]+\/[\w.-]+$/.test(repo)) { apiMsg('ชื่อ repo ต้องเป็นแบบ yourname/shadowtube', 'bad'); return; }
+  S.repo = repo || detectRepo(); S.token = tk; LS.set('st_repo', repo); LS.set('st_tok', tk); paintApi();
+  if (!S.repo || !tk) { apiMsg(tk ? 'ใส่ชื่อ repo ด้วย' : 'บันทึกแล้ว (ยังไม่มี token)', tk ? 'bad' : ''); return; }
+  apiMsg('กำลังทดสอบ…');
+  try {
+    const r = await gh('/actions/workflows/fetch.yml');
+    if (r.ok) apiMsg('เชื่อมต่อสำเร็จ ✓ พร้อมดึงซับ', 'ok');
+    else apiMsg(r.status === 401 ? 'token ไม่ถูกต้อง' : r.status === 404 ? 'ไม่พบ repo/workflow — เช็กชื่อ repo และว่า token เลือก repo นี้' : 'token ไม่มีสิทธิ์ (' + r.status + ')', 'bad');
+  } catch (e) { apiMsg('เชื่อมต่อไม่ได้: ' + e.message, 'bad'); }
+});
+$('#clearCache').addEventListener('click', () => {
+  LS.get('st_recent', []).forEach(v => { LS.del('st_v_' + v.id); LS.del('st_sc_' + v.id); });
+  LS.del('st_recent'); renderRecent(); apiMsg('ล้างคลิปที่เก็บไว้แล้ว (คลังคำศัพท์ยังอยู่)', 'ok');
+});
+$('#recentList').addEventListener('click', e => { const b = e.target.closest('.rc'); if (b) openVideo(b.dataset.id); });
+
+$('#back').addEventListener('click', () => { location.hash = ''; });
+$$('.tab').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+$('#thTog').addEventListener('click', () => { S.showTh = !S.showTh; LS.set('st_th', S.showTh); applyTh(); });
+function applyTh() { document.body.classList.toggle('hide-th', !S.showTh); $('#thTog').setAttribute('aria-pressed', String(S.showTh)); $$('.th.show').forEach(x => x.classList.remove('show')); }
+$('#rate').addEventListener('change', e => { S.rate = +e.target.value; try { hasP() && P.setPlaybackRate(S.rate); } catch (er) {} });
+$('#vInfo').addEventListener('click', () => { if ($('#vInfo').classList.contains('bad')) translateMissing(openToken); });
+
+$('#lines').addEventListener('click', e => {
+  const li = e.target.closest('.ln'); if (!li) return;
+  const i = +li.dataset.i, w = e.target.closest('.w');
+  if (w) { openWord(w.textContent, i); return; }
+  const th = e.target.closest('.th');
+  if (th && !S.showTh) { th.classList.toggle('show'); return; }
+  playFrom(i, false);
+});
+$('#shEn').addEventListener('click', e => { const w = e.target.closest('.w'); if (w) openWord(w.textContent, S.cur); });
+$('#shList').addEventListener('click', e => { const li = e.target.closest('.sl'); if (li) { stopRec(); playFrom(+li.dataset.i, true); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
+$('#btnListen').addEventListener('click', () => { stopRec(); playFrom(S.cur, true); });
+$('#btnMic').addEventListener('click', startRec);
+
+$('#cPrev').addEventListener('click', () => { stopRec(); go(-1); });
+$('#cNext').addEventListener('click', () => { stopRec(); go(1); });
+$('#cRe').addEventListener('click', () => { stopRec(); playFrom(Math.max(0, S.cur), S.tab === 'shadow'); });
+$('#cPlay').addEventListener('click', () => {
+  stopRec();
+  if (!hasP() || !timed()) { const L = S.lines[S.cur]; L && speak(L.en); return; }
+  try { if (isPlaying()) pause(); else { S.stopAt = null; P.playVideo(); } } catch (e) {}
+});
+$('#cLoop').addEventListener('click', () => { S.loop = !S.loop; $('#cLoop').setAttribute('aria-pressed', String(S.loop)); toast(S.loop ? 'วนประโยคนี้ซ้ำ' : 'ปิดการวนซ้ำ', 1500); });
+
+$('#paneVocab').addEventListener('click', e => {
+  const say = e.target.closest('[data-say]'); if (say) { speak(say.dataset.say, 0.85); return; }
+  const sv = e.target.closest('[data-save]');
+  if (sv) { const v = S.vocab[+sv.dataset.save]; const on = toggleSave(v.w, v.th, v.i); sv.classList.toggle('on', on); renderSaved(); return; }
+  const del = e.target.closest('[data-del]');
+  if (del) { S.saved.splice(+del.dataset.del, 1); LS.set('st_vocab', S.saved); renderSaved(); paintAuto(); return; }
+  const g = e.target.closest('[data-go]');
+  if (g) { setTab('subs'); playFrom(+g.dataset.go, false); }
+});
+$('#copyAll').addEventListener('click', async () => {
+  if (!S.saved.length) { toast('ยังไม่มีคำที่บันทึกไว้'); return; }
+  const tsv = 'word\tthai\texample\texample_th\n' + S.saved.map(v => [v.w, v.th, v.ex, v.exTh].map(x => String(x || '').replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
+  try { await navigator.clipboard.writeText(tsv); toast('คัดลอก ' + S.saved.length + ' คำแล้ว — วางใน Excel / Google Sheets ได้เลย'); }
+  catch (e) {
+    const ta = document.createElement('textarea'); ta.value = tsv; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); toast('คัดลอกแล้ว'); } catch (er) { toast('คัดลอกไม่ได้'); }
+    ta.remove();
+  }
+});
+
+$('#sheetBg').addEventListener('click', e => { if (e.target === $('#sheetBg')) closeSheet(); });
+$('#swSay').addEventListener('click', () => S.sheet && speak(S.sheet.w, 0.85));
+$('#swStar').addEventListener('click', () => { if (!S.sheet) return; const on = toggleSave(S.sheet.w, S.words[S.sheet.w], S.sheet.i); $('#swStar').classList.toggle('on', on); toast(on ? 'บันทึกลงคลังคำศัพท์แล้ว' : 'เอาออกจากคลังแล้ว', 1600); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+['touchstart', 'wheel'].forEach(ev => window.addEventListener(ev, () => { S.userScrollAt = Date.now(); }, { passive: true }));
+
+window.addEventListener('hashchange', () => {
+  const h = location.hash.slice(1);
+  if (!h) { if ($('#home').hidden) showHome(); return; }
+  if (/^[\w-]{11}$/.test(h)) { if (h !== S.vid) openVideo(h); else if ($('#watch').hidden) showWatch(); }
+});
+
+/* ---------- start ---------- */
+setPlayIcon(false); applyTh(); paintApi(); renderRecent(); loadRemoteIdx();
+const h0 = location.hash.slice(1);
+if (/^[\w-]{11}$/.test(h0)) openVideo(h0);
+window.ShadowTube = { parsePasted, mergeSegs, extractVocab, parseId };
+}
+</script>
+</body>
+</html>
