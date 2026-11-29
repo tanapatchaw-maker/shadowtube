@@ -339,17 +339,20 @@ async function loadStatic(path) {                  // ไฟล์ใน repo: �
   return null;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function fetchViaActions(id, tok) {
+const fetchViaActions = (id, tok) => dispatchAndWait(id, tok, {},
+  s => loading('กำลังดึงซับ + แปลไทยผ่าน GitHub Actions… ' + s + ' วินาที (ปกติ 15–30 วินาที)'));
+async function dispatchAndWait(id, tok, extra, onWait) {
   const req = Math.random().toString(36).slice(2, 10);
-  const r = await gh('/actions/workflows/fetch.yml/dispatches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: 'main', inputs: { video: id, req } }) });
+  const r = await gh('/actions/workflows/fetch.yml/dispatches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: 'main', inputs: { video: id, req, ...extra } }) });
   if (r.status === 401) throw new Error('token ไม่ถูกต้องหรือหมดอายุ — สร้างใหม่ในตั้งค่า');
   if (r.status === 403) throw new Error('token ไม่มีสิทธิ์ (ต้องตั้ง Actions = Read and write)');
   if (r.status === 404) throw new Error('ไม่พบ repo หรือไฟล์ workflow — เช็กชื่อ repo และว่า token เลือก repo นี้');
+  if (r.status === 422) throw new Error('GitHub ยังไม่รู้จักการตั้งค่าใหม่ — รอ 1 นาทีแล้วลองใหม่');
   if (!r.ok) throw new Error('สั่ง GitHub Actions ไม่สำเร็จ (' + r.status + ')');
   const t0 = Date.now();
   while (Date.now() - t0 < 6 * 60 * 1000) {
     if (tok !== openToken) throw new Error('cancelled');
-    loading('กำลังดึงซับ + แปลไทยผ่าน GitHub Actions… ' + Math.round((Date.now() - t0) / 1000) + ' วินาที (ปกติ 15–30 วินาที)');
+    onWait(Math.round((Date.now() - t0) / 1000));
     await sleep(Date.now() - t0 < 8000 ? 8000 : 3000);
     try {
       const c = await gh('/contents/data/' + id + '.json?ref=main&t=' + Date.now(), { headers: { Accept: 'application/vnd.github.raw+json' } });
@@ -386,16 +389,26 @@ async function fetchDirect(id) {
 }
 
 /* ---------- translate (ในเครื่อง ไม่ต้องมี server) ---------- */
+async function fetchT(url, opt = {}, ms = 8000) {     // fetch ที่มีเวลาจำกัด ไม่ค้างตลอดไป
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try { return await fetch(url, { ...opt, signal: c.signal }); } finally { clearTimeout(t); }
+}
+let gtxOk = null;                                       // แปลในเครื่องด้วย Google ได้ไหม (รู้หลังลองครั้งแรก)
 async function gtx(text, dict) {
   const u = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=th&hl=th&dt=t' + (dict ? '&dt=bd' : '') + '&q=' + encodeURIComponent(text);
-  const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status);
+  const r = await fetchT(u, {}, 7000); if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
 const gtxText = j => ((j && j[0]) || []).map(s => (s && s[0]) || '').join('');
 async function mymemory(text) {
-  const r = await fetch('https://api.mymemory.translated.net/get?langpair=en|th&q=' + encodeURIComponent(text.slice(0, 480)));
-  const j = await r.json(); return (j.responseData && j.responseData.translatedText) || '';
+  const r = await fetchT('https://api.mymemory.translated.net/get?langpair=en|th&q=' + encodeURIComponent(text.slice(0, 480)), {}, 10000);
+  const j = await r.json(); const v = (j.responseData && j.responseData.translatedText) || '';
+  return /MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(v) ? '' : v;
 }
+async function pool(items, n, fn) {                       // ทำพร้อมกันทีละ n งาน
+  let k = 0; await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (k < items.length) { const i = k++; await fn(items[i], i); } }));
+}
+/* แปลด้วย Google ในเครื่อง — ถ้าเรียกไม่ได้เลยจะ throw เพื่อให้ไปใช้ทางอื่น */
 async function translateTexts(texts, onChunk) {
   const out = new Array(texts.length).fill('');
   let i = 0;
@@ -404,25 +417,39 @@ async function translateTexts(texts, onChunk) {
     while (j < texts.length && (j === i || n + texts[j].length + 1 < 1500)) { n += texts[j].length + 1; j++; }
     const chunk = texts.slice(i, j).map(t => t || '-');
     let res = null;
-    try { const parts = gtxText(await gtx(chunk.join('\n'))).split('\n'); if (parts.length === chunk.length) res = parts; } catch (e) {}
-    if (!res) {
-      res = [];
-      for (const t of chunk) { let v = ''; try { v = gtxText(await gtx(t)); } catch (e) { try { v = await mymemory(t); } catch (e2) {} } res.push(v); }
-    }
+    try { const parts = gtxText(await gtx(chunk.join('\n'))).split('\n'); res = parts.length === chunk.length ? parts : null; gtxOk = true; }
+    catch (e) { gtxOk = false; throw e; }
+    if (!res) { res = []; for (const t of chunk) { let v = ''; try { v = gtxText(await gtx(t)); } catch (e) {} res.push(v); } }
     res.forEach((v, k) => { out[i + k] = String(v || '').trim(); });
     onChunk && onChunk(i, j, out);
     i = j;
   }
   return out;
 }
+/* แปลคำ/ประโยคสั้น ๆ: Google ถ้าใช้ได้ ไม่งั้น MyMemory (ทำพร้อมกัน 4 งาน) */
+async function translateShort(texts) {
+  if (gtxOk !== false) { try { return await translateTexts(texts); } catch (e) {} }
+  const out = new Array(texts.length).fill('');
+  await pool(texts, 4, async (t, i) => { try { out[i] = (await mymemory(t)).trim(); } catch (e) {} });
+  return out;
+}
 async function lookupWord(w) {
-  try {
-    const j = await gtx(w, true);
-    const d = Array.isArray(j[1]) ? j[1].map(e => ({ p: e[0], t: (e[1] || []).slice(0, 5) })).filter(e => e.t.length) : [];
-    return { m: gtxText(j), d };
-  } catch (e) {
-    try { return { m: await mymemory(w), d: [] }; } catch (e2) { return null; }
+  if (gtxOk !== false) {
+    try {
+      const j = await gtx(w, true);
+      const d = Array.isArray(j[1]) ? j[1].map(e => ({ p: e[0], t: (e[1] || []).slice(0, 5) })).filter(e => e.t.length) : [];
+      gtxOk = true; return { m: gtxText(j), d };
+    } catch (e) { gtxOk = false; }
   }
+  try { return { m: await mymemory(w), d: [] }; } catch (e2) { return null; }
+}
+async function packPayload(o) {                           // บีบอัดซับก่อนส่งให้ GitHub Actions
+  const txt = JSON.stringify(o);
+  const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  if (window.CompressionStream) {
+    try { const st = new Blob([txt]).stream().pipeThrough(new CompressionStream('gzip')); return 'gz:' + b64(new Uint8Array(await new Response(st).arrayBuffer())); } catch (e) {}
+  }
+  return 'js:' + b64(new TextEncoder().encode(txt));
 }
 
 /* ---------- parsing ---------- */
@@ -700,19 +727,52 @@ function failToHome(id, msg) {
     $('#pasteBox').open = true;
   }
 }
+let translating = 0;
 async function translateMissing(tok) {
-  const idx = S.lines.map((l, i) => l.th ? -1 : i).filter(i => i >= 0);
+  if (translating === tok) return;
+  const missing = () => S.lines.map((l, i) => l.th ? -1 : i).filter(i => i >= 0);
+  let idx = missing();
   if (!idx.length) return;
-  setInfo('กำลังแปลไทย…');
-  await translateTexts(idx.map(i => S.lines[i].en), (a, b, out) => {
-    if (tok !== openToken) return;
-    for (let k = a; k < b; k++) { S.lines[idx[k]].th = out[k]; paintTh(idx[k]); }
-    setInfo('กำลังแปลไทย ' + b + '/' + idx.length + '…');
-  });
-  if (tok !== openToken) return;
-  saveVideo();
-  const miss = idx.filter(i => !S.lines[i].th).length;
-  if (miss) setInfo('แปลไม่ได้ ' + miss + ' ประโยค — แตะเพื่อลองใหม่', true); else setInfo();
+  translating = tok;
+  try {
+    // 1) Google ในเครื่อง (เร็วสุด ถ้าเบราว์เซอร์ยอม)
+    if (gtxOk !== false) {
+      setInfo('กำลังแปลไทย…');
+      try {
+        await translateTexts(idx.map(i => S.lines[i].en), (a, b, out) => {
+          if (tok !== openToken) return;
+          for (let k = a; k < b; k++) { S.lines[idx[k]].th = out[k]; paintTh(idx[k]); }
+          setInfo('กำลังแปลไทย ' + b + '/' + idx.length + '…');
+        });
+      } catch (e) { /* เบราว์เซอร์เรียก Google ไม่ได้ → ไปทางถัดไป */ }
+      if (tok !== openToken) return;
+      idx = missing();
+    }
+    // 2) ให้ GitHub Actions แปลให้ (ไม่ติดข้อจำกัดของเบราว์เซอร์)
+    if (idx.length && S.token && S.repo) {
+      try {
+        const payload = await packPayload({ title: S.title, lines: S.lines.map(l => ({ s: l.s, e: l.e, en: l.en })) });
+        if (payload.length > 60000) throw new Error('คลิปยาวเกินไป');
+        const j = await dispatchAndWait(S.vid, tok, { payload }, s => setInfo('กำลังแปลไทยผ่าน GitHub… ' + s + ' วินาที'));
+        if (tok !== openToken) return;
+        if (Array.isArray(j.lines) && j.lines.length === S.lines.length) j.lines.forEach((l, i) => { if (!S.lines[i].th && l.th) { S.lines[i].th = l.th; paintTh(i); } });
+      } catch (e) { if (tok !== openToken) return; }
+      idx = missing();
+    }
+    // 3) สุดท้าย: MyMemory ทีละประโยค (ฟรี จำกัดต่อวัน)
+    if (idx.length && !(S.token && S.repo)) {
+      let done = 0;
+      await pool(idx, 4, async i => {
+        if (tok !== openToken) return;
+        try { const v = (await mymemory(S.lines[i].en)).trim(); if (v) { S.lines[i].th = v; paintTh(i); } } catch (e) {}
+        setInfo('กำลังแปลไทย ' + (++done) + '/' + idx.length + '…');
+      });
+      if (tok !== openToken) return;
+      idx = missing();
+    }
+    saveVideo();
+    if (idx.length) setInfo('แปลไม่ได้ ' + idx.length + ' ประโยค — แตะเพื่อลองใหม่', true); else setInfo();
+  } finally { if (translating === tok) translating = 0; }
 }
 function saveVideo() {
   if (!S.vid || !S.lines.length) return;
@@ -847,7 +907,7 @@ async function renderVocab() {
     const need = S.vocab.filter(v => !v.th);
     if (need.length) {
       const tok = openToken;
-      const th = await translateTexts(need.map(v => v.w));
+      const th = await translateShort(need.map(v => v.w));
       if (tok !== openToken) return;
       need.forEach((v, k) => { v.th = th[k] || ''; if (v.th) S.words[v.w] = v.th; });
       LS.set('st_words', S.words); saveVideo();
