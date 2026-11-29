@@ -199,6 +199,8 @@ mark{background:rgba(76,201,192,.22);color:var(--ink);border-radius:3px;padding:
       </ol>
       <input id="repoInput" class="field" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ชื่อ repo เช่น yourname/shadowtube" aria-label="GitHub repo">
       <input id="tokInput" class="field" type="password" autocomplete="off" placeholder="github_pat_…" aria-label="GitHub token" style="margin-top:8px">
+      <p class="hint" style="margin-top:14px"><b>ทางลัด (เร็วสุด ~3 วินาที):</b> ใส่ Supadata API key จาก <a href="https://dash.supadata.ai" target="_blank" rel="noopener">dash.supadata.ai</a> แอปจะดึงซับเองโดยไม่ผ่าน GitHub</p>
+      <input id="supaInput" class="field" type="password" autocomplete="off" placeholder="Supadata API key (ไม่บังคับ)" aria-label="Supadata API key">
       <div class="row">
         <button id="ghSave" class="btn sm" type="button">บันทึก + ทดสอบ</button>
         <button id="clearCache" class="btn sm ghost" type="button">ล้างคลิปที่เก็บไว้</button>
@@ -316,7 +318,7 @@ function detectRepo() {
   return h.split('.')[0] + '/' + (seg && !/\.html?$/i.test(seg) ? seg : h);
 }
 const S = {
-  repo: LS.get('st_repo', '') || DEFAULT_REPO || detectRepo(), token: LS.get('st_tok', ''), dict: LS.get('st_dict', {}),
+  repo: LS.get('st_repo', '') || DEFAULT_REPO || detectRepo(), token: LS.get('st_tok', ''), supa: LS.get('st_supa', ''), dict: LS.get('st_dict', {}),
   vid: null, title: '', isAuto: false, lines: [], cur: -1, vocab: null, scores: {},
   tab: 'subs', showTh: LS.get('st_th', true), loop: false, rate: 1, stopAt: null,
   saved: LS.get('st_vocab', []), words: LS.get('st_words', {}), userScrollAt: 0, sheet: null
@@ -347,8 +349,8 @@ async function fetchViaActions(id, tok) {
   const t0 = Date.now();
   while (Date.now() - t0 < 6 * 60 * 1000) {
     if (tok !== openToken) throw new Error('cancelled');
-    loading('กำลังดึงซับ + แปลไทยผ่าน GitHub Actions… ' + Math.round((Date.now() - t0) / 1000) + ' วินาที (ปกติ ~1 นาที)');
-    await sleep(5000);
+    loading('กำลังดึงซับ + แปลไทยผ่าน GitHub Actions… ' + Math.round((Date.now() - t0) / 1000) + ' วินาที (ปกติ 15–30 วินาที)');
+    await sleep(Date.now() - t0 < 8000 ? 8000 : 3000);
     try {
       const c = await gh('/contents/data/' + id + '.json?ref=main&t=' + Date.now(), { headers: { Accept: 'application/vnd.github.raw+json' } });
       if (c.ok) {
@@ -358,6 +360,29 @@ async function fetchViaActions(id, tok) {
     } catch (e) { if (/NO_CAPTIONS/.test(e.message)) throw e; }
   }
   throw new Error('รอนานเกินไป — ดูสถานะได้ที่หน้า Actions ใน GitHub');
+}
+
+/* ---------- Supadata ตรงจากแอป (เร็วสุด) ---------- */
+const decodeEnt = s => { const t = document.createElement('textarea'); t.innerHTML = String(s || ''); return t.value; };
+async function fetchDirect(id) {
+  const H = { headers: { 'x-api-key': S.supa } };
+  const r = await fetch('https://api.supadata.ai/v1/transcript?mode=native&lang=en&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id), H);
+  if (r.status === 206) throw new Error('NO_CAPTIONS: คลิปนี้ไม่มีซับภาษาอังกฤษ — ใช้ "วางซับเอง" แทน');
+  if (r.status === 401 || r.status === 403) throw new Error('KEY: Supadata API key ไม่ถูกต้อง');
+  if (r.status === 402 || r.status === 429) throw new Error('KEY: โควตา Supadata เดือนนี้หมดแล้ว');
+  if (!r.ok) throw new Error('Supadata ' + r.status);
+  let j = await r.json();
+  if (r.status === 202 && j.jobId) {
+    for (let k = 0; k < 90; k++) {
+      await sleep(2000);
+      const s = await (await fetch('https://api.supadata.ai/v1/transcript/' + j.jobId, H)).json();
+      if (s.status === 'completed') { j = s; break; }
+      if (s.status === 'failed') throw new Error('Supadata: ' + (s.error || 'failed'));
+    }
+  }
+  const c = Array.isArray(j.content) ? j.content : [];
+  if (!c.length || (j.lang && !String(j.lang).startsWith('en'))) throw new Error('NO_CAPTIONS: คลิปนี้ไม่มีซับภาษาอังกฤษ — ใช้ "วางซับเอง" แทน');
+  return { id, title: '', auto: false, lines: mergeSegs(c.map(x => ({ start: (x.offset || 0) / 1000, dur: (x.duration || 2000) / 1000, text: decodeEnt(x.text) }))) };
 }
 
 /* ---------- translate (ในเครื่อง ไม่ต้องมี server) ---------- */
@@ -640,11 +665,22 @@ async function openVideo(id, pasted) {
     const st = await loadStatic('data/' + id + '.json');
     if (tok !== openToken) return;
     if (st && st.ok) data = st;
-    else if (S.token && S.repo) {
+    if (!data && S.supa) {
+      loading('กำลังดึงซับ…');
+      try { data = await fetchDirect(id); }
+      catch (e) {
+        if (tok !== openToken) return;
+        const hard = /NO_CAPTIONS|KEY:/.test(e.message);
+        if (hard || !(S.token && S.repo)) { failToHome(id, hard ? e.message.replace(/^KEY:\s*/, '') : 'เรียก Supadata จากแอปไม่ได้ (' + e.message + ') — ใส่ key เป็น GitHub secret แทน'); return; }
+      }
+      if (tok !== openToken) return;
+    }
+    if (!data && S.token && S.repo) {
       try { data = await fetchViaActions(id, tok); }
       catch (e) { if (tok === openToken) failToHome(id, e.message); return; }
       if (tok !== openToken) return;
-    } else { failToHome(id, st && st.error ? 'NO_CAPTIONS: ' + st.error : 'NEED_SETUP'); return; }
+    }
+    if (!data) { failToHome(id, st && st.error ? 'NO_CAPTIONS: ' + st.error : 'NEED_SETUP'); return; }
   }
   S.title = data.title || S.title; S.isAuto = !!data.auto; S.lines = data.lines || []; S.vocab = data.vocab || null;
   $('#vTitle').textContent = S.title || 'YouTube · ' + id;
@@ -876,8 +912,8 @@ function renderRecent() {
   $('#recentList').innerHTML = r.map(v => `<li><button class="rc" type="button" data-id="${esc(v.id)}"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'"><span><b>${esc(v.title || v.id)}</b><small>${v.n} ประโยค${v.done ? ' · พูดตามแล้ว ' + v.done : ''}</small></span></button></li>`).join('');
 }
 function paintApi() {
-  $('#apiDot').classList.toggle('ok', !!(S.repo && S.token));
-  $('#repoInput').value = S.repo || ''; $('#tokInput').value = S.token || '';
+  $('#apiDot').classList.toggle('ok', !!(S.supa || (S.repo && S.token)));
+  $('#repoInput').value = S.repo || ''; $('#tokInput').value = S.token || ''; $('#supaInput').value = S.supa || '';
   $('#actLink').href = S.repo ? 'https://github.com/' + S.repo + '/actions/workflows/fetch.yml' : 'https://github.com';
 }
 function apiMsg(t, cls) { const m = $('#apiMsg'); m.textContent = t; m.className = 'msg ' + (cls || ''); }
@@ -899,16 +935,28 @@ $('#pasteGo').addEventListener('click', () => {
 });
 $('#ghSave').addEventListener('click', async () => {
   const repo = $('#repoInput').value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$|\/+$/g, '');
-  const tk = $('#tokInput').value.trim();
+  const tk = $('#tokInput').value.trim(), sk = $('#supaInput').value.trim();
   if (repo && !/^[\w.-]+\/[\w.-]+$/.test(repo)) { apiMsg('ชื่อ repo ต้องเป็นแบบ yourname/shadowtube', 'bad'); return; }
-  S.repo = repo || detectRepo(); S.token = tk; LS.set('st_repo', repo); LS.set('st_tok', tk); paintApi();
-  if (!S.repo || !tk) { apiMsg(tk ? 'ใส่ชื่อ repo ด้วย' : 'บันทึกแล้ว (ยังไม่มี token)', tk ? 'bad' : ''); return; }
+  S.repo = repo || detectRepo(); S.token = tk; S.supa = sk;
+  LS.set('st_repo', repo); LS.set('st_tok', tk); LS.set('st_supa', sk); paintApi();
+  if (!tk && !sk) { apiMsg('บันทึกแล้ว (ยังไม่มี token / key)'); return; }
   apiMsg('กำลังทดสอบ…');
-  try {
-    const r = await gh('/actions/workflows/fetch.yml');
-    if (r.ok) apiMsg('เชื่อมต่อสำเร็จ ✓ พร้อมดึงซับ', 'ok');
-    else apiMsg(r.status === 401 ? 'token ไม่ถูกต้อง' : r.status === 404 ? 'ไม่พบ repo/workflow — เช็กชื่อ repo และว่า token เลือก repo นี้' : 'token ไม่มีสิทธิ์ (' + r.status + ')', 'bad');
-  } catch (e) { apiMsg('เชื่อมต่อไม่ได้: ' + e.message, 'bad'); }
+  const out = []; let bad = false;
+  if (sk) {
+    try {
+      const r = await fetch('https://api.supadata.ai/v1/me', { headers: { 'x-api-key': sk } });
+      if (r.ok) out.push('Supadata ✓ (ดึงซับเร็ว)'); else { bad = true; out.push('Supadata key ไม่ถูกต้อง (' + r.status + ')'); }
+    } catch (e) { bad = true; out.push('เรียก Supadata จากแอปไม่ได้ — ใส่ key เป็น GitHub secret แทน'); }
+  }
+  if (tk) {
+    if (!S.repo) { bad = true; out.push('ใส่ชื่อ repo ด้วย'); }
+    else try {
+      const r = await gh('/actions/workflows/fetch.yml');
+      if (r.ok) out.push('GitHub ✓');
+      else { bad = true; out.push(r.status === 401 ? 'GitHub token ไม่ถูกต้อง' : r.status === 404 ? 'ไม่พบ repo/workflow — เช็กชื่อ repo และว่า token เลือก repo นี้' : 'token ไม่มีสิทธิ์ (' + r.status + ')'); }
+    } catch (e) { bad = true; out.push('เชื่อมต่อ GitHub ไม่ได้: ' + e.message); }
+  }
+  apiMsg(out.join(' · '), bad ? 'bad' : 'ok');
 });
 $('#clearCache').addEventListener('click', () => {
   LS.get('st_recent', []).forEach(v => { LS.del('st_v_' + v.id); LS.del('st_sc_' + v.id); });

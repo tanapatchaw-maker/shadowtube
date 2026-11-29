@@ -22,6 +22,8 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      SUPADATA_API_KEY: ${{ secrets.SUPADATA_API_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -29,14 +31,14 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install
+      - name: Install fallbacks (only when no Supadata key)
+        if: env.SUPADATA_API_KEY == ''
         run: pip install --quiet --upgrade youtube-transcript-api yt-dlp
 
       - name: Fetch + translate
         env:
           VIDEO: ${{ inputs.video }}
           REQ: ${{ inputs.req }}
-          SUPADATA_API_KEY: ${{ secrets.SUPADATA_API_KEY }}
         run: python scripts/fetch_transcript.py "$VIDEO" "$REQ"
 
       - name: Commit
