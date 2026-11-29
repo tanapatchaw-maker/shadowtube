@@ -350,7 +350,7 @@ async function fetchViaActions(id, tok) {
     loading('กำลังดึงซับ + แปลไทยผ่าน GitHub Actions… ' + Math.round((Date.now() - t0) / 1000) + ' วินาที (ปกติ ~1 นาที)');
     await sleep(5000);
     try {
-      const c = await gh('/contents/data/' + id + '.json?ref=main', { headers: { Accept: 'application/vnd.github.raw+json' } });
+      const c = await gh('/contents/data/' + id + '.json?ref=main&t=' + Date.now(), { headers: { Accept: 'application/vnd.github.raw+json' } });
       if (c.ok) {
         const j = await c.json();
         if (j.req === req) { if (j.ok) return j; throw new Error('NO_CAPTIONS: ' + j.error); }
