@@ -968,19 +968,42 @@ function stopRec() { recEnd && recEnd('cancel'); }               // เปลี
 /* อัดเสียงตัวเองไว้ฟัง: อัดพร้อมกับตอนให้คะแนน, รอบใหม่ทับรอบเก่า
    iPhone บางรุ่นอัดพร้อมระบบฟังเสียงไม่ได้ (อัดได้แต่เงียบ / ให้คะแนนไม่ได้) → ตรวจเอง แล้วปิดการอัดในรอบใช้งานนี้ */
 const CAN_TAKE = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
-let mine = { url: null, i: -1 }, mineAudio = null, takeBad = 0, takeOff = false;
+// iPhone: อัดพร้อมระบบฟังเสียงแล้วรอบถัดไปค้าง → ไม่อัดพร้อมกัน ใช้ปุ่ม "อัดเสียง" แยกแทน
+let mine = { url: null, i: -1, buf: null }, mineAudio = null, mineSrc = null, takeBad = 0, takeOff = APPLE_SR;
+const LIVE = new Set();                                         // สตรีมไมค์ที่ยังเปิดอยู่
+function freeMic() { LIVE.forEach(st => st.getTracks().forEach(x => { try { x.stop(); } catch (e) {} })); LIVE.clear(); }
+let AC = null;                                                  // เล่นเสียงเราผ่าน Web Audio: <audio> บน iPhone ทำให้ระบบฟังเสียงรอบถัดไปค้าง
+function audioCtx() { if (!AC) { const C = window.AudioContext || window.webkitAudioContext; if (C) { try { AC = new C(); } catch (e) {} } } return AC; }
+function quietAC() { try { if (AC && AC.state === 'running') AC.suspend(); } catch (e) {} }
+function decodeAC(blob) {
+  const ctx = audioCtx(); if (!ctx || !blob || !blob.arrayBuffer) return Promise.resolve(null);
+  return blob.arrayBuffer().then(b => new Promise(res => { const p = ctx.decodeAudioData(b, res, () => res(null)); if (p && p.then) p.then(res, () => res(null)); })).catch(() => null);
+}
 function paintMine() { const b = $('#btnMine'); if (b) b.hidden = !(mine.url && mine.i === S.cur && !recOn && !selfRec); paintSelf(); }
-function stopMine() { if (mineAudio) { try { mineAudio.pause(); } catch (e) {} mineAudio = null; } const b = $('#btnMine'); b && b.classList.remove('playing'); }
-function setMine(url, i) {
+function stopMine() {
+  if (mineSrc) { const sr = mineSrc; mineSrc = null; try { sr.onended = null; sr.stop(); } catch (e) {} quietAC(); }
+  if (mineAudio) { try { mineAudio.pause(); mineAudio.removeAttribute('src'); mineAudio.load(); } catch (e) {} mineAudio = null; }
+  const b = $('#btnMine'); b && b.classList.remove('playing');
+}
+function setMine(url, i, blob) {
   stopMine();
   if (mine.url) { try { URL.revokeObjectURL(mine.url); } catch (e) {} }
-  mine = { url: url || null, i: url ? i : -1 }; paintMine();
+  const m = { url: url || null, i: url ? i : -1, buf: null }; mine = m; paintMine();
+  if (url && blob) decodeAC(blob).then(b => { m.buf = b; });
 }
 function playMine() {
   if (!mine.url) return;
-  if (mineAudio) { stopMine(); return; }                         // แตะซ้ำ = หยุด
+  if (mineSrc || mineAudio) { stopMine(); return; }              // แตะซ้ำ = หยุด
   pause(); try { if (speechSynthesis.speaking) speechSynthesis.cancel(); } catch (e) {}
-  const a = new Audio(mine.url); mineAudio = a; $('#btnMine').classList.add('playing');
+  $('#btnMine').classList.add('playing');
+  const ctx = mine.buf && audioCtx();
+  if (ctx) {
+    try { ctx.resume(); } catch (e) {}
+    const src = ctx.createBufferSource(); src.buffer = mine.buf; src.connect(ctx.destination);
+    src.onended = () => { if (mineSrc === src) stopMine(); };
+    mineSrc = src; src.start(0); return;
+  }
+  const a = new Audio(mine.url); mineAudio = a;
   a.onended = a.onerror = () => { if (mineAudio === a) stopMine(); };
   a.play().catch(() => { if (mineAudio === a) stopMine(); toast('เล่นเสียงไม่ได้'); });
 }
@@ -1014,15 +1037,15 @@ function endSelf(cancel) {
     if (!blob) { if (sf.i === S.cur) $('#heard').textContent = 'อัดเสียงไม่ได้ — ลองใหม่อีกครั้ง'; return; }
     const lv = await loudness(blob);
     if (selfRec || recOn) return;
-    setMine(URL.createObjectURL(blob), sf.i);
+    setMine(URL.createObjectURL(blob), sf.i, blob);
     if (sf.i === S.cur) $('#heard').textContent = (lv == null || lv > 0.008) ? 'อัดแล้ว — แตะ "ฟังเสียงเรา" เพื่อฟัง' : 'อัดได้แต่เงียบมาก — รีเฟรชหน้าแล้วลองอัดใหม่';
   });
 }
 function startTake() {
   const t = { chunks: [], mr: null, st: null, dead: false };
-  const release = () => { if (t.st) { t.st.getTracks().forEach(x => { try { x.stop(); } catch (e) {} }); t.st = null; } };
+  const release = () => { if (t.st) { t.st.getTracks().forEach(x => { try { x.stop(); } catch (e) {} }); LIVE.delete(t.st); t.st = null; } };
   t.ready = navigator.mediaDevices.getUserMedia({ audio: true }).then(st => {
-    t.st = st; if (t.dead) { release(); return; }
+    t.st = st; LIVE.add(st); if (t.dead) { release(); return; }
     const mr = new MediaRecorder(st); t.mr = mr;
     mr.ondataavailable = e => { if (e.data && e.data.size) t.chunks.push(e.data); };
     mr.start(250);
@@ -1053,7 +1076,7 @@ function startRec() {
   const i = S.cur, L = S.lines[i]; if (!L) return;
   const TH = S.spk === 'th', tg = TH ? thTarget(L) : null;
   if (TH && !normTh(tg.t)) { toast('ประโยคนี้ยังไม่มีคำแปลไทย — รอแปลสักครู่ หรือสลับเป็น "พูด: อังกฤษ"', 3500); return; }
-  if (isPlaying()) pause(); S.stopAt = null; stopMine();
+  if (isPlaying()) pause(); S.stopAt = null; stopMine(); freeMic(); quietAC();   // ปล่อยไมค์/เสียงให้ระบบฟังก่อน
   try { if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); } catch (e) {}
   if (rec) { try { rec.abort(); } catch (e) {} rec = null; }       // ตัวเก่าที่ค้าง ทำให้ตัวใหม่ไม่ทำงานบน iOS
   const need = L.en.split(/\s+/).length, needTh = TH ? normTh(tg.t).length : 0, sess = ++recSess, r = new SR(); rec = r;
@@ -1080,7 +1103,7 @@ function startRec() {
       const lv = await loudness(blob);
       if (sess !== recSess || recOn) return;
       const loud = lv == null || lv > 0.008;
-      if (loud) setMine(URL.createObjectURL(blob), i);
+      if (loud) setMine(URL.createObjectURL(blob), i, blob);
       if (lv != null && mode !== 'error') {                     // อัดเงียบทั้งที่ระบบได้ยิน หรือกลับกัน 2 รอบติด = อัดพร้อมกันไม่ได้
         takeBad = (!loud && said) ? takeBad + 1 : 0;                   // ระบบได้ยินคำพูด แต่ไฟล์อัดเงียบ
         if (takeBad >= 2) { takeOff = true; if (i === S.cur) $('#heard').textContent += ' (เครื่องนี้อัดพร้อมให้คะแนนไม่ได้ — กด "อัดเสียง" เพื่ออัดแยก)'; }
