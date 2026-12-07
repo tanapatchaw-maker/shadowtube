@@ -956,9 +956,13 @@ function startRec() {
   };
   r.onerror = e => {
     const er = e && e.error;
-    if (er === 'not-allowed' || er === 'service-not-allowed') {
-      toast('ไม่ได้รับสิทธิ์ไมโครโฟน', 3000);
-      finish('error', 'ไม่ได้รับสิทธิ์ — Settings › Safari (iOS 18+: Apps › Safari) › Microphone = Allow และเปิด Settings › General › Keyboard › Enable Dictation');
+    if (er === 'not-allowed' || er === 'service-not-allowed') {     // แยกสาเหตุ + โชว์ข้อความจริงจาก Safari ไว้ดีบัก
+      toast('ไม่ได้รับสิทธิ์ใช้ไมค์/ระบบฟังเสียง', 3000);
+      const how = er === 'not-allowed'
+        ? 'Safari ไม่ให้เว็บนี้ใช้ไมค์ — ในหน้านี้กดปุ่ม aA หรือ ··· ที่แถบที่อยู่ › Website Settings › Microphone = Allow แล้วรีเฟรช (และ Settings › Apps › Safari › Microphone ต้องไม่ใช่ Deny)'
+        : 'iPhone ไม่ให้ Safari ใช้ระบบฟังเสียง — เช็ก Settings › Privacy & Security › Speech Recognition และ Screen Time › Content & Privacy Restrictions › Siri & Dictation';
+      finish('error', how + ' · [' + er + (e.message ? ': ' + e.message : '') + ']');
+      try { navigator.permissions && navigator.permissions.query({ name: 'microphone' }).then(p => { if (!recOn && i === S.cur) $('#heard').textContent += ' [mic: ' + p.state + ']'; }).catch(() => {}); } catch (e2) {}
     }
     else if (er === 'audio-capture') finish('error', 'ไมค์ถูกใช้งานอยู่ — ปิดแอป/แท็บอื่นที่ใช้ไมค์ แล้วลองใหม่');
     else if (er === 'network') finish('error', 'ต้องต่ออินเทอร์เน็ตเพื่อฟังเสียงพูด');
