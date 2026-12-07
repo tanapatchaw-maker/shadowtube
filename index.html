@@ -631,7 +631,7 @@ function findLine(t) {
   return ans;
 }
 setInterval(() => {
-  if (!hasP() || !timed() || $('#watch').hidden) return;
+  if (!hasP() || !timed() || $('#watch').hidden || recOn) return;   // ระหว่างพูดตาม ไม่เลื่อนประโยค
   let t; try { t = P.getCurrentTime(); } catch (e) { return; }
   if (S.stopAt != null) {                         // โหมดเล่นทีละประโยค: ค้างประโยคเดิมไว้ แล้วหยุดเมื่อจบ
     const fresh = Date.now() - S.stopSet < 700;
@@ -846,7 +846,21 @@ function setCur(i, scroll) {
 
 /* ---------- shadowing ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, recOn = false, recTimer = null;
+// Safari (iPhone/iPad/Mac) โหมด continuous พัง: ไม่ส่งผล / ไม่จบ / onend ไม่มา → ใช้โหมดทีละประโยค + ตัวจับเวลากันค้าง
+const UA = navigator.userAgent;
+const APPLE_SR = /iP(hone|ad|od)/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1) || (/Safari/.test(UA) && !/Chrome|Chromium|CriOS|Edg|OPR|Android/.test(UA));
+let rec = null, recOn = false, recSess = 0, recEnd = null;   // recEnd('stop'|'cancel') ปิดรอบที่กำลังฟัง
+function srText(results) {                                     // รวมผล + ตัดซ้ำ (iOS มักส่งข้อความสะสมซ้ำ ๆ)
+  const out = [];
+  for (let k = 0; k < results.length; k++) {
+    const t = String(results[k][0] && results[k][0].transcript || '').trim(); if (!t) continue;
+    const last = out[out.length - 1], lt = last && last.toLowerCase(), tt = t.toLowerCase();
+    if (last && tt.startsWith(lt)) out[out.length - 1] = t;
+    else if (last && lt.startsWith(tt)) continue;
+    else out.push(t);
+  }
+  return out.join(' ');
+}
 const EQ = { okay: 'ok', alright: 'allright', cannot: 'cant', percent: '%' };
 const normW = t => { const w = t.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9']/g, '').replace(/'/g, ''); return EQ[w] || w; };
 function align(a, b) {
@@ -893,35 +907,72 @@ function scoreLine(i, said) {
     const chip = $(`#shList .sl[data-i="${i}"] .chip`); if (chip) { chip.textContent = pct + '%'; chip.className = 'chip ' + band(pct); }
   }
 }
-function setMic(on) { $('#btnMic').classList.toggle('rec', on); $('#micTxt').textContent = on ? 'แตะเพื่อหยุด' : 'พูดตาม'; }
-function stopRec() { clearTimeout(recTimer); if (rec && recOn) { try { rec.stop(); } catch (e) {} } }
+function setMic(on, txt) { $('#btnMic').classList.toggle('rec', on); $('#micTxt').textContent = txt || (on ? 'แตะเพื่อหยุด' : 'พูดตาม'); }
+function stopRec() { recEnd && recEnd('cancel'); }               // เปลี่ยนประโยค/เล่นวิดีโอ/ออกจากหน้า: ทิ้งรอบนี้
 function startRec() {
   if (!SR) { $('#noSr').hidden = false; toast('เบราว์เซอร์นี้ฟังเสียงไม่ได้ — ใช้ Safari บน iPhone หรือ Chrome'); return; }
-  if (recOn) { stopRec(); return; }
+  if (recOn) { recEnd && recEnd('stop'); return; }               // ผู้ใช้แตะหยุด
   const i = S.cur, L = S.lines[i]; if (!L) return;
-  pause(); S.stopAt = null; try { speechSynthesis.cancel(); } catch (e) {}
-  let fin = '', mid = '';
-  rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
-  rec.onresult = e => {
-    fin = ''; mid = '';
-    for (let k = 0; k < e.results.length; k++) { const r = e.results[k]; if (r.isFinal) fin += r[0].transcript + ' '; else mid += r[0].transcript + ' '; }
-    $('#heard').textContent = (fin + mid).trim() || '…';
-    const said = (fin + mid).trim().split(/\s+/).length, need = L.en.split(/\s+/).length;
-    if (said >= need + 2) stopRec();                                   // พูดครบประโยคแล้ว หยุดเอง
+  if (isPlaying()) pause(); S.stopAt = null;
+  try { if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); } catch (e) {}
+  if (rec) { try { rec.abort(); } catch (e) {} rec = null; }       // ตัวเก่าที่ค้าง ทำให้ตัวใหม่ไม่ทำงานบน iOS
+  const need = L.en.split(/\s+/).length, sess = ++recSess, r = new SR(); rec = r;
+  let text = '', alive = false, stopping = false, finished = false, tMax = 0, tGuard = 0, tHint = 0;
+  r.lang = 'en-US'; r.interimResults = true; r.continuous = !APPLE_SR; r.maxAlternatives = 1;
+  const finish = (mode, msg) => {                               // ปิดรอบนี้ครั้งเดียว ไม่ว่าจะมี onend หรือไม่
+    if (finished) return; finished = true;
+    clearTimeout(tMax); clearTimeout(tGuard); clearTimeout(tHint);
+    r.onstart = r.onaudiostart = r.onsoundstart = r.onspeechstart = r.onresult = r.onerror = r.onnomatch = r.onend = null;
+    try { r.abort(); } catch (e) {}
+    if (rec === r) rec = null;
+    if (sess !== recSess) return;
+    recOn = false; recEnd = null; setMic(false);
+    if (mode === 'cancel') return;
+    const said = text.replace(/\s+/g, ' ').trim();
+    if (said) { scoreLine(i, said); return; }
+    if (i !== S.cur) return;
+    $('#heard').textContent = msg || (alive
+      ? 'ไม่ได้ยินคำพูด — แตะ "พูดตาม" แล้วพูดให้ดังและชัดขึ้น'
+      : 'ไมค์ไม่ส่งเสียงเข้ามา — แตะ "พูดตาม" อีกครั้ง (iPhone มักค้างครั้งแรกหลังเล่นวิดีโอ ถ้ายังไม่ได้ให้รีเฟรชหน้า)');
   };
-  rec.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('ไม่ได้รับสิทธิ์ไมโครโฟน — อนุญาตใน Settings > Safari > Microphone (และเปิด Siri & Dictation)', 5000);
-    else if (e.error !== 'no-speech' && e.error !== 'aborted') toast('ฟังไม่สำเร็จ: ' + e.error);
+  const stop = () => {                                         // ขอให้จบแล้วให้คะแนน; ถ้า Safari ไม่ส่ง onend ก็ปิดเองใน 1.5 วิ
+    if (finished) return;
+    if (stopping) { finish('force'); return; }                   // แตะซ้ำ = ปิดทันที
+    stopping = true; clearTimeout(tMax); clearTimeout(tHint);
+    setMic(true, 'กำลังสรุป…');
+    try { r.stop(); } catch (e) {}
+    tGuard = setTimeout(() => finish('force'), 1500);
   };
-  rec.onend = () => {
-    recOn = false; clearTimeout(recTimer); setMic(false);
-    const said = (fin + ' ' + mid).replace(/\s+/g, ' ').trim();
-    if (said) scoreLine(i, said); else if (i === S.cur) $('#heard').textContent = 'ไม่ได้ยินเสียง — แตะ "พูดตาม" แล้วลองใหม่';
+  r.onstart = () => {
+    if (stopping) return;
+    $('#heard').textContent = 'กำลังฟัง… พูดได้เลย';
+    tHint = setTimeout(() => { if (!alive && !stopping && !finished && i === S.cur) $('#heard').textContent = 'ยังไม่มีเสียงเข้าไมค์… ถ้าค้าง แตะปุ่มแดงแล้วกด "พูดตาม" ใหม่'; }, 4000);
   };
-  try { rec.start(); recOn = true; setMic(true); $('#heard').textContent = 'กำลังฟัง… พูดได้เลย'; }
-  catch (e) { toast('เริ่มฟังไม่ได้ ลองใหม่อีกครั้ง'); return; }
-  const dur = L.e != null ? (L.e - L.s) : L.en.split(/\s+/).length * 0.45;
-  recTimer = setTimeout(stopRec, Math.min(25000, dur * 1000 * 2 + 4000));
+  r.onaudiostart = r.onsoundstart = r.onspeechstart = () => { alive = true; };
+  r.onresult = e => {
+    alive = true; text = srText(e.results);
+    if (i === S.cur) $('#heard').textContent = text || '…';
+    if (text && text.split(/\s+/).length >= need + 2) stop();   // พูดครบประโยคแล้ว หยุดเอง
+  };
+  r.onerror = e => {
+    const er = e && e.error;
+    if (er === 'not-allowed' || er === 'service-not-allowed') {
+      toast('ไม่ได้รับสิทธิ์ไมโครโฟน', 3000);
+      finish('error', 'ไม่ได้รับสิทธิ์ — Settings › Safari (iOS 18+: Apps › Safari) › Microphone = Allow และเปิด Settings › General › Keyboard › Enable Dictation');
+    }
+    else if (er === 'audio-capture') finish('error', 'ไมค์ถูกใช้งานอยู่ — ปิดแอป/แท็บอื่นที่ใช้ไมค์ แล้วลองใหม่');
+    else if (er === 'network') finish('error', 'ต้องต่ออินเทอร์เน็ตเพื่อฟังเสียงพูด');
+    else if (er === 'no-speech' || er === 'aborted') finish('end');
+    else finish('error', 'ฟังไม่สำเร็จ (' + er + ') — แตะ "พูดตาม" ลองใหม่');
+  };
+  r.onnomatch = () => finish('end');
+  r.onend = () => finish('end');
+  recOn = true; recEnd = mode => mode === 'cancel' ? finish('cancel') : stop();
+  setMic(true); $('#score').textContent = '–'; $('#score').className = 'score';
+  $('#heard').textContent = 'กำลังเปิดไมค์…';
+  try { r.start(); } catch (e) { finish('error', 'เริ่มฟังไม่ได้ — แตะ "พูดตาม" อีกครั้ง'); return; }
+  const dur = L.e != null ? (L.e - L.s) : need * 0.45;
+  tMax = setTimeout(stop, Math.min(20000, dur * 1000 * 2 + 5000));
 }
 
 /* ---------- vocabulary ---------- */
@@ -1077,6 +1128,7 @@ $('#shEn').addEventListener('click', e => { const w = e.target.closest('.w'); if
 $('#shList').addEventListener('click', e => { const li = e.target.closest('.sl'); if (li) { stopRec(); playFrom(+li.dataset.i, true); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
 $('#btnListen').addEventListener('click', () => { stopRec(); playFrom(S.cur, true); });
 $('#btnMic').addEventListener('click', startRec);
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopRec(); });   // สลับแอประหว่างฟัง iOS ตัดไมค์เงียบ ๆ
 
 $('#cPrev').addEventListener('click', () => { stopRec(); go(-1); });
 $('#cNext').addEventListener('click', () => { stopRec(); go(1); });
