@@ -130,9 +130,12 @@ a{color:var(--acc)}
 .spk{min-height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line);color:var(--soft);font-size:13px;font-weight:500}
 .spk.on{border-color:var(--acc);color:var(--acc)}
 .rtx{flex:1;min-width:0}
-.mine{margin-top:10px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--acc);color:var(--acc);display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+.mrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.mine{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--acc);color:var(--acc);display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
 .mine svg{width:18px;height:18px;fill:currentColor}
 .mine.playing{background:rgba(76,201,192,.14)}
+.mine.rec{background:var(--bad);border-color:transparent;color:#fff;animation:pulse 1.3s infinite}
+.mrow .mine[hidden]{display:none}
 .nosr{font-size:13.5px;color:var(--mid);margin:12px 0 0}
 #shList{list-style:none;margin:6px 0 0;padding:0 4px}
 .sl{display:flex;gap:10px;align-items:baseline;padding:11px 12px;border-radius:12px;cursor:pointer;font-size:15px;color:var(--soft)}
@@ -255,7 +258,7 @@ mark{background:rgba(76,201,192,.22);color:var(--ink);border-radius:3px;padding:
         <button id="btnListen" class="act" type="button"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>ฟังประโยค</button>
         <button id="btnMic" class="act mic" type="button"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg><span id="micTxt">พูดตาม</span></button>
       </div>
-      <div class="res"><div id="score" class="score">–</div><div class="rtx"><p id="heard" class="heard"></p><button id="btnMine" class="mine" type="button" hidden><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>ฟังเสียงที่เราพูด</button></div></div>
+      <div class="res"><div id="score" class="score">–</div><div class="rtx"><p id="heard" class="heard"></p><div class="mrow"><button id="btnSelf" class="mine" type="button" hidden></button><button id="btnMine" class="mine" type="button" hidden><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>ฟังเสียงเรา</button></div></div></div>
       <p id="noSr" class="nosr" hidden>เบราว์เซอร์นี้ไม่รองรับการฟังเสียงพูด — บน iPhone ให้เปิดแอปนี้ใน <b>Safari</b> และเปิด Siri/Dictation ไว้</p>
     </div>
     <ol id="shList"></ol>
@@ -622,7 +625,7 @@ function setPlayIcon(on) { $('#cPlay').innerHTML = on ? IC.pause : IC.play; }
 
 function playFrom(i, once) {
   const L = S.lines[i]; if (!L) return;
-  stopMine();
+  stopMine(); endSelf(true);
   setCur(i, true);
   if (hasP() && L.s != null) {
     S.stopAt = once ? L.e : null; S.stopFrom = L.s; S.stopSet = Date.now();
@@ -639,7 +642,7 @@ function findLine(t) {
   return ans;
 }
 setInterval(() => {
-  if (!hasP() || !timed() || $('#watch').hidden || recOn) return;   // ระหว่างพูดตาม ไม่เลื่อนประโยค
+  if (!hasP() || !timed() || $('#watch').hidden || recOn || selfRec) return;   // ระหว่างพูดตาม ไม่เลื่อนประโยค
   let t; try { t = P.getCurrentTime(); } catch (e) { return; }
   if (S.stopAt != null) {                         // โหมดเล่นทีละประโยค: ค้างประโยคเดิมไว้ แล้วหยุดเมื่อจบ
     const fresh = Date.now() - S.stopSet < 700;
@@ -664,7 +667,7 @@ function showHome() {
   renderRecent(); paintApi();
 }
 function showWatch() { $('#home').hidden = true; $('#watch').hidden = false; document.body.classList.add('watching'); window.scrollTo(0, 0); }
-function stopAll() { pause(); S.stopAt = null; stopRec(); stopMine(); try { speechSynthesis.cancel(); } catch (e) {} closeSheet(); }
+function stopAll() { pause(); S.stopAt = null; stopRec(); stopMine(); endSelf(true); try { speechSynthesis.cancel(); } catch (e) {} closeSheet(); }
 function setStatus(t, bad) { const s = $('#status'); s.textContent = t || ''; s.classList.toggle('bad', !!bad); }
 function setInfo(t, bad) {
   const el = $('#vInfo');
@@ -959,14 +962,14 @@ function scoreLine(i, said) {
     const chip = $(`#shList .sl[data-i="${i}"] .chip`); if (chip) { chip.textContent = pct + '%'; chip.className = 'chip ' + band(pct); }
   }
 }
-function setMic(on, txt) { $('#btnMic').classList.toggle('rec', on); $('#micTxt').textContent = txt || (on ? 'แตะเพื่อหยุด' : 'พูดตาม'); }
+function setMic(on, txt) { $('#btnMic').classList.toggle('rec', on); $('#micTxt').textContent = txt || (on ? 'แตะเพื่อหยุด' : 'พูดตาม'); paintMine(); }
 function stopRec() { recEnd && recEnd('cancel'); }               // เปลี่ยนประโยค/เล่นวิดีโอ/ออกจากหน้า: ทิ้งรอบนี้
 
 /* อัดเสียงตัวเองไว้ฟัง: อัดพร้อมกับตอนให้คะแนน, รอบใหม่ทับรอบเก่า
    iPhone บางรุ่นอัดพร้อมระบบฟังเสียงไม่ได้ (อัดได้แต่เงียบ / ให้คะแนนไม่ได้) → ตรวจเอง แล้วปิดการอัดในรอบใช้งานนี้ */
 const CAN_TAKE = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
 let mine = { url: null, i: -1 }, mineAudio = null, takeBad = 0, takeOff = false;
-function paintMine() { const b = $('#btnMine'); if (b) b.hidden = !(mine.url && mine.i === S.cur && !recOn); }
+function paintMine() { const b = $('#btnMine'); if (b) b.hidden = !(mine.url && mine.i === S.cur && !recOn && !selfRec); paintSelf(); }
 function stopMine() { if (mineAudio) { try { mineAudio.pause(); } catch (e) {} mineAudio = null; } const b = $('#btnMine'); b && b.classList.remove('playing'); }
 function setMine(url, i) {
   stopMine();
@@ -980,6 +983,40 @@ function playMine() {
   const a = new Audio(mine.url); mineAudio = a; $('#btnMine').classList.add('playing');
   a.onended = a.onerror = () => { if (mineAudio === a) stopMine(); };
   a.play().catch(() => { if (mineAudio === a) stopMine(); toast('เล่นเสียงไม่ได้'); });
+}
+/* ปุ่ม "อัดเสียง": อัดอย่างเดียว ไม่ให้คะแนน (ไม่ชนกับระบบฟังเสียง จึงเสถียรกว่าบน iPhone) */
+const IC_MIC = '<svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg>';
+const IC_STOP = '<svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>';
+let selfRec = null;                                                // { take, i, timer }
+function paintSelf() {
+  const b = $('#btnSelf'); if (!b) return;
+  b.hidden = !CAN_TAKE || recOn; b.classList.toggle('rec', !!selfRec);
+  b.innerHTML = selfRec ? IC_STOP + 'หยุดอัด' : IC_MIC + (mine.url && mine.i === S.cur ? 'อัดใหม่' : 'อัดเสียง');
+}
+function toggleSelf() {
+  if (selfRec) { endSelf(); return; }
+  if (recOn) return;
+  const i = S.cur; if (!S.lines[i]) return;
+  if (isPlaying()) pause(); S.stopAt = null; stopMine();
+  try { if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); } catch (e) {}
+  if (rec) { try { rec.abort(); } catch (e) {} rec = null; }
+  setMine(null);
+  const take = startTake();
+  selfRec = { take, i, timer: setTimeout(() => endSelf(), 30000) };
+  paintSelf(); $('#heard').textContent = 'กำลังอัดเสียง… พูดได้เลย แล้วแตะ "หยุดอัด"';
+  take.ready.then(() => { if (selfRec && selfRec.take === take && !take.mr) { endSelf(true); if (i === S.cur) $('#heard').textContent = 'เปิดไมค์อัดเสียงไม่ได้ — รีเฟรชหน้าแล้วลองใหม่'; } });
+}
+function endSelf(cancel) {
+  const sf = selfRec; if (!sf) return; selfRec = null; clearTimeout(sf.timer); paintSelf();
+  if (cancel) { sf.take.kill(); return; }
+  sf.take.stop().then(async blob => {
+    if (selfRec || recOn) return;
+    if (!blob) { if (sf.i === S.cur) $('#heard').textContent = 'อัดเสียงไม่ได้ — ลองใหม่อีกครั้ง'; return; }
+    const lv = await loudness(blob);
+    if (selfRec || recOn) return;
+    setMine(URL.createObjectURL(blob), sf.i);
+    if (sf.i === S.cur) $('#heard').textContent = (lv == null || lv > 0.008) ? 'อัดแล้ว — แตะ "ฟังเสียงเรา" เพื่อฟัง' : 'อัดได้แต่เงียบมาก — รีเฟรชหน้าแล้วลองอัดใหม่';
+  });
 }
 function startTake() {
   const t = { chunks: [], mr: null, st: null, dead: false };
@@ -1010,6 +1047,7 @@ async function loudness(blob) {                                  // ความ
   } catch (e) { return null; }
 }
 function startRec() {
+  if (selfRec) endSelf(true);
   if (!SR) { $('#noSr').hidden = false; toast('เบราว์เซอร์นี้ฟังเสียงไม่ได้ — ใช้ Safari บน iPhone หรือ Chrome'); return; }
   if (recOn) { recEnd && recEnd('stop'); return; }               // ผู้ใช้แตะหยุด
   const i = S.cur, L = S.lines[i]; if (!L) return;
@@ -1044,8 +1082,8 @@ function startRec() {
       const loud = lv == null || lv > 0.008;
       if (loud) setMine(URL.createObjectURL(blob), i);
       if (lv != null && mode !== 'error') {                     // อัดเงียบทั้งที่ระบบได้ยิน หรือกลับกัน 2 รอบติด = อัดพร้อมกันไม่ได้
-        takeBad = ((!loud && said) || (loud && !said && alive)) ? takeBad + 1 : 0;
-        if (takeBad >= 2) { takeOff = true; toast('เครื่องนี้อัดเสียงพร้อมกับให้คะแนนไม่ได้ — ปิดการอัดเสียงไว้ก่อน (รีเฟรชเพื่อลองใหม่)', 5000); }
+        takeBad = (!loud && said) ? takeBad + 1 : 0;                   // ระบบได้ยินคำพูด แต่ไฟล์อัดเงียบ
+        if (takeBad >= 2) { takeOff = true; if (i === S.cur) $('#heard').textContent += ' (เครื่องนี้อัดพร้อมให้คะแนนไม่ได้ — กด "อัดเสียง" เพื่ออัดแยก)'; }
       }
     });
   };
@@ -1251,13 +1289,14 @@ $('#shList').addEventListener('click', e => { const li = e.target.closest('.sl')
 $('#btnListen').addEventListener('click', () => { stopRec(); playFrom(S.cur, true); });
 $('#btnMic').addEventListener('click', startRec);
 $('#btnMine').addEventListener('click', playMine);
+$('#btnSelf').addEventListener('click', toggleSelf);
 $('#spkTog').addEventListener('click', () => {
-  stopRec(); setMine(null);
+  stopRec(); endSelf(true); setMine(null);
   S.spk = S.spk === 'th' ? 'en' : 'th'; LS.set('st_spk_' + S.vid, S.spk);
   loadScores(); paintSpk(); renderShadowCard(); renderShList();
   toast(S.spk === 'th' ? 'พูดภาษาไทย (ตามคำแปล)' : 'พูดภาษาอังกฤษ', 1500);
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) stopRec(); });   // สลับแอประหว่างฟัง iOS ตัดไมค์เงียบ ๆ
+document.addEventListener('visibilitychange', () => { if (document.hidden) { stopRec(); endSelf(); } });   // สลับแอประหว่างฟัง iOS ตัดไมค์เงียบ ๆ
 
 $('#cPrev').addEventListener('click', () => { stopRec(); go(-1); });
 $('#cNext').addEventListener('click', () => { stopRec(); go(1); });
