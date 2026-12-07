@@ -126,6 +126,13 @@ a{color:var(--acc)}
 .score{font-size:36px;font-weight:700;min-width:86px;font-variant-numeric:tabular-nums;color:var(--mute);line-height:1}
 .score.g{color:var(--good)}.score.m{color:var(--mid)}.score.b{color:var(--bad)}
 .heard{color:var(--soft);font-size:15px;margin:0}
+.meta{align-items:center}
+.spk{min-height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line);color:var(--soft);font-size:13px;font-weight:500}
+.spk.on{border-color:var(--acc);color:var(--acc)}
+.rtx{flex:1;min-width:0}
+.mine{margin-top:10px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--acc);color:var(--acc);display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+.mine svg{width:18px;height:18px;fill:currentColor}
+.mine.playing{background:rgba(76,201,192,.14)}
 .nosr{font-size:13.5px;color:var(--mid);margin:12px 0 0}
 #shList{list-style:none;margin:6px 0 0;padding:0 4px}
 .sl{display:flex;gap:10px;align-items:baseline;padding:11px 12px;border-radius:12px;cursor:pointer;font-size:15px;color:var(--soft)}
@@ -241,14 +248,14 @@ mark{background:rgba(76,201,192,.22);color:var(--ink);border-radius:3px;padding:
 
   <section id="paneShadow" hidden>
     <div class="card">
-      <div class="meta"><span id="shPos"></span><span id="shBest"></span></div>
+      <div class="meta"><span id="shPos"></span><button id="spkTog" class="spk" type="button" aria-label="ภาษาที่พูด">พูด: อังกฤษ</button><span id="shBest"></span></div>
       <p id="shEn" class="big-en"></p>
       <p id="shTh" class="big-th"></p>
       <div class="acts">
         <button id="btnListen" class="act" type="button"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>ฟังประโยค</button>
         <button id="btnMic" class="act mic" type="button"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg><span id="micTxt">พูดตาม</span></button>
       </div>
-      <div class="res"><div id="score" class="score">–</div><p id="heard" class="heard"></p></div>
+      <div class="res"><div id="score" class="score">–</div><div class="rtx"><p id="heard" class="heard"></p><button id="btnMine" class="mine" type="button" hidden><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>ฟังเสียงที่เราพูด</button></div></div>
       <p id="noSr" class="nosr" hidden>เบราว์เซอร์นี้ไม่รองรับการฟังเสียงพูด — บน iPhone ให้เปิดแอปนี้ใน <b>Safari</b> และเปิด Siri/Dictation ไว้</p>
     </div>
     <ol id="shList"></ol>
@@ -319,7 +326,7 @@ function detectRepo() {
 }
 const S = {
   repo: LS.get('st_repo', '') || DEFAULT_REPO || detectRepo(), token: LS.get('st_tok', ''), supa: LS.get('st_supa', ''), dict: LS.get('st_dict', {}),
-  vid: null, title: '', isAuto: false, lines: [], cur: -1, vocab: null, scores: {},
+  vid: null, title: '', isAuto: false, lines: [], cur: -1, vocab: null, scores: {}, spk: 'en',
   tab: 'subs', showTh: LS.get('st_th', true), loop: false, rate: 1, stopAt: null,
   saved: LS.get('st_vocab', []), words: LS.get('st_words', {}), userScrollAt: 0, sheet: null
 };
@@ -615,6 +622,7 @@ function setPlayIcon(on) { $('#cPlay').innerHTML = on ? IC.pause : IC.play; }
 
 function playFrom(i, once) {
   const L = S.lines[i]; if (!L) return;
+  stopMine();
   setCur(i, true);
   if (hasP() && L.s != null) {
     S.stopAt = once ? L.e : null; S.stopFrom = L.s; S.stopSet = Date.now();
@@ -656,7 +664,7 @@ function showHome() {
   renderRecent(); paintApi();
 }
 function showWatch() { $('#home').hidden = true; $('#watch').hidden = false; document.body.classList.add('watching'); window.scrollTo(0, 0); }
-function stopAll() { pause(); S.stopAt = null; stopRec(); try { speechSynthesis.cancel(); } catch (e) {} closeSheet(); }
+function stopAll() { pause(); S.stopAt = null; stopRec(); stopMine(); try { speechSynthesis.cancel(); } catch (e) {} closeSheet(); }
 function setStatus(t, bad) { const s = $('#status'); s.textContent = t || ''; s.classList.toggle('bad', !!bad); }
 function setInfo(t, bad) {
   const el = $('#vInfo');
@@ -684,7 +692,8 @@ let openToken = 0;
 async function openVideo(id, pasted) {
   const tok = ++openToken;
   stopAll();
-  Object.assign(S, { vid: id, lines: [], cur: -1, vocab: null, title: '', isAuto: false, scores: LS.get('st_sc_' + id, {}) });
+  Object.assign(S, { vid: id, lines: [], cur: -1, vocab: null, title: '', isAuto: false, spk: LS.get('st_spk_' + id, 'en') });
+  loadScores(); paintSpk(); setMine(null);
   if (location.hash.slice(1) !== id) location.hash = id;
   showWatch(); setTab('subs');
   $('#lines').innerHTML = '<li class="empty">กำลังโหลดซับ…</li>'; $('#shList').innerHTML = '';
@@ -719,6 +728,7 @@ async function openVideo(id, pasted) {
   if (S.vocab) S.vocab.forEach(v => { if (badTh(v.th)) v.th = ''; });
   mergeWords(data.words);
   $('#vTitle').textContent = S.title || 'YouTube · ' + id;
+  if (LS.get('st_spk_' + id, null) == null && looksThai()) { S.spk = 'th'; loadScores(); paintSpk(); }   // คลิป/ซับภาษาไทย → พูดไทย
   renderLines(); setCur(0, false); setInfo();
   saveVideo();
   translateMissing(tok);
@@ -813,9 +823,9 @@ function saveVideo() {
   const data = { id: S.vid, title: S.title, auto: S.isAuto, lines: S.lines, vocab: S.vocab };
   let r = LS.get('st_recent', []).filter(v => v.id !== S.vid);
   let ok = LS.set('st_v_' + S.vid, data);
-  for (let k = r.length - 1; !ok && k >= 0; k--) { LS.del('st_v_' + r[k].id); LS.del('st_sc_' + r[k].id); r.splice(k, 1); ok = LS.set('st_v_' + S.vid, data); }
+  for (let k = r.length - 1; !ok && k >= 0; k--) { LS.del('st_v_' + r[k].id); delScores(r[k].id); r.splice(k, 1); ok = LS.set('st_v_' + S.vid, data); }
   r.unshift({ id: S.vid, title: S.title, n: S.lines.length, done: Object.keys(S.scores).length, at: Date.now() });
-  r.slice(15).forEach(v => { LS.del('st_v_' + v.id); LS.del('st_sc_' + v.id); });
+  r.slice(15).forEach(v => { LS.del('st_v_' + v.id); delScores(v.id); });
   LS.set('st_recent', r.slice(0, 15));
 }
 
@@ -871,6 +881,38 @@ function align(a, b) {
   return hit;
 }
 const band = p => p >= 85 ? 'g' : p >= 60 ? 'm' : 'b';
+
+/* ภาษาที่พูด: อังกฤษ (พูดตามซับ) หรือ ไทย (ซับเป็นไทย → พูดตามซับ, ไม่งั้นพูดตามคำแปล) */
+const isTh = t => { t = String(t || ''); return (t.match(/[฀-๿]/g) || []).length > (t.match(/[a-z]/gi) || []).length; };
+const THD = '๐๑๒๓๔๕๖๗๘๙';
+const normTh = t => String(t || '').toLowerCase().replace(/[๐-๙]/g, d => THD.indexOf(d)).replace(/[^ก-๎0-9a-z]/g, '');
+const SEG = (window.Intl && Intl.Segmenter) ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
+function thToks(t) {
+  t = String(t || '');
+  if (SEG) return Array.from(SEG.segment(t), x => ({ t: x.segment, w: !!x.isWordLike && !!normTh(x.segment) }));
+  return t.split(/(\s+)/).filter(Boolean).map(x => ({ t: x, w: !!normTh(x) }));
+}
+function scoreTh(target, said) {                               // คำในเป้าหมายที่ "ได้ยิน" (ตามลำดับก่อน แล้วค่อยหาทั้งประโยค)
+  const toks = thToks(target), sd = normTh(said); let cur = 0, n = 0, got = 0;
+  const html = toks.map(x => {
+    if (!x.w) return esc(x.t);
+    const w = normTh(x.t); n++;
+    let at = sd.indexOf(w, cur), ok = at >= 0;
+    if (ok) cur = at + w.length; else ok = sd.indexOf(w) >= 0;
+    if (ok) got++;
+    return `<span class="w ${ok ? 'hit' : 'miss'}">${esc(x.t)}</span>`;
+  }).join('');
+  return n ? { pct: Math.round(got / n * 100), html } : null;
+}
+const thTarget = L => isTh(L.en) ? { t: L.en, el: '#shEn' } : { t: L.th || '', el: '#shTh' };
+const scKey = () => (S.spk === 'th' ? 'st_sct_' : 'st_sc_') + S.vid;
+function loadScores() { S.scores = LS.get(scKey(), {}); }
+function delScores(id) { LS.del('st_sc_' + id); LS.del('st_sct_' + id); LS.del('st_spk_' + id); }
+function paintSpk() { const b = $('#spkTog'); b.textContent = S.spk === 'th' ? 'พูด: ไทย' : 'พูด: อังกฤษ'; b.classList.toggle('on', S.spk === 'th'); }
+function looksThai() {
+  if (isTh(S.title)) return true;
+  const sample = S.lines.slice(0, 40); return sample.length > 0 && sample.filter(L => isTh(L.en)).length > sample.length / 2;
+}
 function renderShadowCard() {
   const L = S.lines[S.cur]; if (!L) return;
   $('#shPos').textContent = 'ประโยค ' + (S.cur + 1) + ' / ' + S.lines.length;
@@ -878,8 +920,11 @@ function renderShadowCard() {
   $('#shEn').innerHTML = wordsHtml(L.en);
   $('#shTh').textContent = L.th || '';
   $('#score').textContent = '–'; $('#score').className = 'score';
-  $('#heard').textContent = 'กด "ฟังประโยค" แล้วกด "พูดตาม" พูดให้ครบประโยค';
+  $('#heard').textContent = S.spk === 'th'
+    ? (isTh(L.en) ? 'โหมดพูดไทย: กด "พูดตาม" แล้วพูดประโยคนี้เป็นภาษาไทย' : 'โหมดพูดไทย: กด "พูดตาม" แล้วพูดคำแปลภาษาไทย')
+    : 'กด "ฟังประโยค" แล้วกด "พูดตาม" พูดให้ครบประโยค';
   $('#noSr').hidden = !!SR;
+  paintMine();
 }
 function renderShList() {
   $('#shList').innerHTML = S.lines.map((L, i) => {
@@ -889,51 +934,120 @@ function renderShList() {
 }
 function scoreLine(i, said) {
   const L = S.lines[i]; if (!L) return;
-  const toks = L.en.replace(/[-–—]/g, ' ').split(/\s+/).filter(Boolean);
-  const tn = toks.map(normW);
-  const sw = said.replace(/[-–—]/g, ' ').split(/\s+/).map(normW).filter(Boolean);
-  const idx = tn.map((w, k) => w ? k : -1).filter(k => k >= 0);
-  const hit = align(idx.map(k => tn[k]), sw);
-  const ok = new Set(idx.filter((k, n) => hit[n]));
-  const pct = idx.length ? Math.round(ok.size / idx.length * 100) : 0;
+  let pct;
+  if (S.spk === 'th') {
+    const tg = thTarget(L), r = scoreTh(tg.t, said); if (!r) return;
+    pct = r.pct;
+    if (i === S.cur) $(tg.el).innerHTML = r.html;
+  } else {
+    const toks = L.en.replace(/[-–—]/g, ' ').split(/\s+/).filter(Boolean);
+    const tn = toks.map(normW);
+    const sw = said.replace(/[-–—]/g, ' ').split(/\s+/).map(normW).filter(Boolean);
+    const idx = tn.map((w, k) => w ? k : -1).filter(k => k >= 0);
+    const hit = align(idx.map(k => tn[k]), sw);
+    const ok = new Set(idx.filter((k, n) => hit[n]));
+    pct = idx.length ? Math.round(ok.size / idx.length * 100) : 0;
+    if (i === S.cur) $('#shEn').innerHTML = toks.map((t, k) => `<span class="w ${tn[k] ? (ok.has(k) ? 'hit' : 'miss') : ''}">${esc(t)}</span>`).join(' ');
+  }
   if (i === S.cur) {
-    $('#shEn').innerHTML = toks.map((t, k) => `<span class="w ${tn[k] ? (ok.has(k) ? 'hit' : 'miss') : ''}">${esc(t)}</span>`).join(' ');
     $('#score').textContent = pct + '%'; $('#score').className = 'score ' + band(pct);
     $('#heard').textContent = 'ได้ยินว่า: "' + said + '"' + (pct >= 85 ? ' — เยี่ยม!' : pct >= 60 ? ' — ใกล้แล้ว ลองอีกครั้ง' : ' — ฟังอีกรอบแล้วลองใหม่');
   }
   if (S.scores[i] == null || pct > S.scores[i]) {
-    S.scores[i] = pct; LS.set('st_sc_' + S.vid, S.scores);
+    S.scores[i] = pct; LS.set(scKey(), S.scores);
     $('#shBest').textContent = 'ดีที่สุด ' + pct + '%';
     const chip = $(`#shList .sl[data-i="${i}"] .chip`); if (chip) { chip.textContent = pct + '%'; chip.className = 'chip ' + band(pct); }
   }
 }
 function setMic(on, txt) { $('#btnMic').classList.toggle('rec', on); $('#micTxt').textContent = txt || (on ? 'แตะเพื่อหยุด' : 'พูดตาม'); }
 function stopRec() { recEnd && recEnd('cancel'); }               // เปลี่ยนประโยค/เล่นวิดีโอ/ออกจากหน้า: ทิ้งรอบนี้
+
+/* อัดเสียงตัวเองไว้ฟัง: อัดพร้อมกับตอนให้คะแนน, รอบใหม่ทับรอบเก่า
+   iPhone บางรุ่นอัดพร้อมระบบฟังเสียงไม่ได้ (อัดได้แต่เงียบ / ให้คะแนนไม่ได้) → ตรวจเอง แล้วปิดการอัดในรอบใช้งานนี้ */
+const CAN_TAKE = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+let mine = { url: null, i: -1 }, mineAudio = null, takeBad = 0, takeOff = false;
+function paintMine() { const b = $('#btnMine'); if (b) b.hidden = !(mine.url && mine.i === S.cur && !recOn); }
+function stopMine() { if (mineAudio) { try { mineAudio.pause(); } catch (e) {} mineAudio = null; } const b = $('#btnMine'); b && b.classList.remove('playing'); }
+function setMine(url, i) {
+  stopMine();
+  if (mine.url) { try { URL.revokeObjectURL(mine.url); } catch (e) {} }
+  mine = { url: url || null, i: url ? i : -1 }; paintMine();
+}
+function playMine() {
+  if (!mine.url) return;
+  if (mineAudio) { stopMine(); return; }                         // แตะซ้ำ = หยุด
+  pause(); try { if (speechSynthesis.speaking) speechSynthesis.cancel(); } catch (e) {}
+  const a = new Audio(mine.url); mineAudio = a; $('#btnMine').classList.add('playing');
+  a.onended = a.onerror = () => { if (mineAudio === a) stopMine(); };
+  a.play().catch(() => { if (mineAudio === a) stopMine(); toast('เล่นเสียงไม่ได้'); });
+}
+function startTake() {
+  const t = { chunks: [], mr: null, st: null, dead: false };
+  const release = () => { if (t.st) { t.st.getTracks().forEach(x => { try { x.stop(); } catch (e) {} }); t.st = null; } };
+  t.ready = navigator.mediaDevices.getUserMedia({ audio: true }).then(st => {
+    t.st = st; if (t.dead) { release(); return; }
+    const mr = new MediaRecorder(st); t.mr = mr;
+    mr.ondataavailable = e => { if (e.data && e.data.size) t.chunks.push(e.data); };
+    mr.start(250);
+  }).catch(() => release());
+  t.kill = () => { t.dead = true; t.ready.then(() => { try { if (t.mr && t.mr.state !== 'inactive') t.mr.stop(); } catch (e) {} release(); }); };
+  t.stop = () => { t.dead = true; return t.ready.then(() => new Promise(res => {
+    let done = false;
+    const fin = () => { if (done) return; done = true; release(); res(t.chunks.length ? new Blob(t.chunks, { type: (t.mr && t.mr.mimeType) || 'audio/mp4' }) : null); };
+    if (!t.mr || t.mr.state === 'inactive') return fin();
+    t.mr.onstop = fin; try { t.mr.stop(); } catch (e) { fin(); } setTimeout(fin, 1500);
+  })); };
+  return t;
+}
+async function loudness(blob) {                                  // ความดังสูงสุด (RMS ช่วงละ 50ms) ไว้เช็กว่าอัดได้เสียงจริง
+  try {
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!OAC || !blob.arrayBuffer) return null;
+    const buf = await blob.arrayBuffer(), ctx = new OAC(1, 44100, 44100);
+    const ab = await new Promise((res, rej) => { const p = ctx.decodeAudioData(buf, res, rej); if (p && p.then) p.then(res, rej); });
+    const d = ab.getChannelData(0), w = Math.max(1, Math.round(ab.sampleRate * 0.05)); let peak = 0;
+    for (let s = 0; s < d.length; s += w) { let q = 0; const n = Math.min(w, d.length - s); for (let k = 0; k < n; k++) q += d[s + k] * d[s + k]; peak = Math.max(peak, Math.sqrt(q / n)); }
+    return peak;
+  } catch (e) { return null; }
+}
 function startRec() {
   if (!SR) { $('#noSr').hidden = false; toast('เบราว์เซอร์นี้ฟังเสียงไม่ได้ — ใช้ Safari บน iPhone หรือ Chrome'); return; }
   if (recOn) { recEnd && recEnd('stop'); return; }               // ผู้ใช้แตะหยุด
   const i = S.cur, L = S.lines[i]; if (!L) return;
-  if (isPlaying()) pause(); S.stopAt = null;
+  const TH = S.spk === 'th', tg = TH ? thTarget(L) : null;
+  if (TH && !normTh(tg.t)) { toast('ประโยคนี้ยังไม่มีคำแปลไทย — รอแปลสักครู่ หรือสลับเป็น "พูด: อังกฤษ"', 3500); return; }
+  if (isPlaying()) pause(); S.stopAt = null; stopMine();
   try { if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); } catch (e) {}
   if (rec) { try { rec.abort(); } catch (e) {} rec = null; }       // ตัวเก่าที่ค้าง ทำให้ตัวใหม่ไม่ทำงานบน iOS
-  const need = L.en.split(/\s+/).length, sess = ++recSess, r = new SR(); rec = r;
-  let text = '', alive = false, stopping = false, finished = false, tMax = 0, tGuard = 0, tHint = 0;
-  r.lang = 'en-US'; r.interimResults = true; r.continuous = !APPLE_SR; r.maxAlternatives = 1;
+  const need = L.en.split(/\s+/).length, needTh = TH ? normTh(tg.t).length : 0, sess = ++recSess, r = new SR(); rec = r;
+  let text = '', alive = false, stopping = false, finished = false, tMax = 0, tGuard = 0, tHint = 0, tKick = 0, take = null;
+  r.lang = TH ? 'th-TH' : 'en-US'; r.interimResults = true; r.continuous = !APPLE_SR; r.maxAlternatives = 1;
+  const kick = () => { if (!take && !finished && !stopping && CAN_TAKE && !takeOff) take = startTake(); };   // เริ่มอัดเมื่อไมค์ของระบบฟังเปิดแล้ว
   const finish = (mode, msg) => {                               // ปิดรอบนี้ครั้งเดียว ไม่ว่าจะมี onend หรือไม่
     if (finished) return; finished = true;
-    clearTimeout(tMax); clearTimeout(tGuard); clearTimeout(tHint);
+    clearTimeout(tMax); clearTimeout(tGuard); clearTimeout(tHint); clearTimeout(tKick);
     r.onstart = r.onaudiostart = r.onsoundstart = r.onspeechstart = r.onresult = r.onerror = r.onnomatch = r.onend = null;
     try { r.abort(); } catch (e) {}
     if (rec === r) rec = null;
-    if (sess !== recSess) return;
+    const tk = take; take = null;
+    if (sess !== recSess) { tk && tk.kill(); return; }
     recOn = false; recEnd = null; setMic(false);
-    if (mode === 'cancel') return;
+    if (mode === 'cancel') { tk && tk.kill(); return; }
     const said = text.replace(/\s+/g, ' ').trim();
-    if (said) { scoreLine(i, said); return; }
-    if (i !== S.cur) return;
-    $('#heard').textContent = msg || (alive
+    if (said) scoreLine(i, said);
+    else if (i === S.cur) $('#heard').textContent = msg || (alive
       ? 'ไม่ได้ยินคำพูด — แตะ "พูดตาม" แล้วพูดให้ดังและชัดขึ้น'
       : 'ไมค์ไม่ส่งเสียงเข้ามา — แตะ "พูดตาม" อีกครั้ง (iPhone มักค้างครั้งแรกหลังเล่นวิดีโอ ถ้ายังไม่ได้ให้รีเฟรชหน้า)');
+    if (tk) tk.stop().then(async blob => {                       // เก็บเสียงที่อัดไว้ฟัง (ทับของเดิม)
+      if (!blob || sess !== recSess || recOn) return;
+      const lv = await loudness(blob);
+      if (sess !== recSess || recOn) return;
+      const loud = lv == null || lv > 0.008;
+      if (loud) setMine(URL.createObjectURL(blob), i);
+      if (lv != null && mode !== 'error') {                     // อัดเงียบทั้งที่ระบบได้ยิน หรือกลับกัน 2 รอบติด = อัดพร้อมกันไม่ได้
+        takeBad = ((!loud && said) || (loud && !said && alive)) ? takeBad + 1 : 0;
+        if (takeBad >= 2) { takeOff = true; toast('เครื่องนี้อัดเสียงพร้อมกับให้คะแนนไม่ได้ — ปิดการอัดเสียงไว้ก่อน (รีเฟรชเพื่อลองใหม่)', 5000); }
+      }
+    });
   };
   const stop = () => {                                         // ขอให้จบแล้วให้คะแนน; ถ้า Safari ไม่ส่ง onend ก็ปิดเองใน 1.5 วิ
     if (finished) return;
@@ -945,21 +1059,29 @@ function startRec() {
   };
   r.onstart = () => {
     if (stopping) return;
-    $('#heard').textContent = 'กำลังฟัง… พูดได้เลย';
+    $('#heard').textContent = TH ? 'กำลังฟัง… พูดภาษาไทยได้เลย' : 'กำลังฟัง… พูดได้เลย';
+    tKick = setTimeout(kick, 400);
     tHint = setTimeout(() => { if (!alive && !stopping && !finished && i === S.cur) $('#heard').textContent = 'ยังไม่มีเสียงเข้าไมค์… ถ้าค้าง แตะปุ่มแดงแล้วกด "พูดตาม" ใหม่'; }, 4000);
   };
-  r.onaudiostart = r.onsoundstart = r.onspeechstart = () => { alive = true; };
+  r.onaudiostart = () => { alive = true; kick(); };
+  r.onsoundstart = r.onspeechstart = () => { alive = true; };
   r.onresult = e => {
     alive = true; text = srText(e.results);
     if (i === S.cur) $('#heard').textContent = text || '…';
-    if (text && text.split(/\s+/).length >= need + 2) stop();   // พูดครบประโยคแล้ว หยุดเอง
+    if (text && (TH ? normTh(text).length >= needTh + 6 : text.split(/\s+/).length >= need + 2)) stop();   // พูดครบประโยคแล้ว หยุดเอง
   };
   r.onerror = e => {
     const er = e && e.error;
-    if (er === 'not-allowed' || er === 'service-not-allowed') {
-      toast('ไม่ได้รับสิทธิ์ไมโครโฟน', 3000);
-      finish('error', 'ไม่ได้รับสิทธิ์ — Settings › Safari (iOS 18+: Apps › Safari) › Microphone = Allow และเปิด Settings › General › Keyboard › Enable Dictation');
+    if (er === 'not-allowed' || er === 'service-not-allowed') {     // แยกสาเหตุ + โชว์ข้อความจริงจาก Safari ไว้ดีบัก
+      toast('ไม่ได้รับสิทธิ์ใช้ไมค์/ระบบฟังเสียง', 3000);
+      const how = er === 'not-allowed'
+        ? 'Safari ไม่ให้เว็บนี้ใช้ไมค์ — ในหน้านี้กดปุ่ม aA หรือ ··· ที่แถบที่อยู่ › Website Settings › Microphone = Allow แล้วรีเฟรช (และ Settings › Apps › Safari › Microphone ต้องไม่ใช่ Deny)'
+        : TH ? 'ระบบฟังภาษาไทยไม่พร้อม — เพิ่ม "ไทย" ใน Settings › General › Keyboard › Dictation Languages แล้วลองใหม่'
+        : 'iPhone ไม่ให้ Safari ใช้ระบบฟังเสียง — เช็ก Settings › Privacy & Security › Speech Recognition และ Screen Time › Content & Privacy Restrictions › Siri & Dictation';
+      finish('error', how + ' · [' + er + (e.message ? ': ' + e.message : '') + ']');
+      try { navigator.permissions && navigator.permissions.query({ name: 'microphone' }).then(p => { if (!recOn && i === S.cur) $('#heard').textContent += ' [mic: ' + p.state + ']'; }).catch(() => {}); } catch (e2) {}
     }
+    else if (er === 'audio-capture' && take) { takeOff = true; finish('error', 'iPhone อัดเสียงพร้อมกับให้คะแนนไม่ได้ — ปิดการอัดไว้ก่อน แตะ "พูดตาม" อีกครั้ง'); }
     else if (er === 'audio-capture') finish('error', 'ไมค์ถูกใช้งานอยู่ — ปิดแอป/แท็บอื่นที่ใช้ไมค์ แล้วลองใหม่');
     else if (er === 'network') finish('error', 'ต้องต่ออินเทอร์เน็ตเพื่อฟังเสียงพูด');
     else if (er === 'no-speech' || er === 'aborted') finish('end');
@@ -968,7 +1090,7 @@ function startRec() {
   r.onnomatch = () => finish('end');
   r.onend = () => finish('end');
   recOn = true; recEnd = mode => mode === 'cancel' ? finish('cancel') : stop();
-  setMic(true); $('#score').textContent = '–'; $('#score').className = 'score';
+  setMic(true); setMine(null); $('#score').textContent = '–'; $('#score').className = 'score';
   $('#heard').textContent = 'กำลังเปิดไมค์…';
   try { r.start(); } catch (e) { finish('error', 'เริ่มฟังไม่ได้ — แตะ "พูดตาม" อีกครั้ง'); return; }
   const dur = L.e != null ? (L.e - L.s) : need * 0.45;
@@ -1075,7 +1197,7 @@ $('#pasteGo').addEventListener('click', () => {
   if (!id) { setStatus('ใส่ลิงก์ YouTube ในช่องด้านบนก่อน', true); $('#url').focus(); return; }
   const lines = parsePasted($('#pasteText').value);
   if (!lines.length) { setStatus('ยังไม่มีข้อความซับ', true); return; }
-  LS.del('st_sc_' + id); setStatus('');
+  delScores(id); setStatus('');
   openVideo(id, lines);
 });
 $('#ghSave').addEventListener('click', async () => {
@@ -1104,7 +1226,7 @@ $('#ghSave').addEventListener('click', async () => {
   apiMsg(out.join(' · '), bad ? 'bad' : 'ok');
 });
 $('#clearCache').addEventListener('click', () => {
-  LS.get('st_recent', []).forEach(v => { LS.del('st_v_' + v.id); LS.del('st_sc_' + v.id); });
+  LS.get('st_recent', []).forEach(v => { LS.del('st_v_' + v.id); delScores(v.id); });
   LS.del('st_recent'); renderRecent(); apiMsg('ล้างคลิปที่เก็บไว้แล้ว (คลังคำศัพท์ยังอยู่)', 'ok');
 });
 $('#recentList').addEventListener('click', e => { const b = e.target.closest('.rc'); if (b) openVideo(b.dataset.id); });
@@ -1128,6 +1250,13 @@ $('#shEn').addEventListener('click', e => { const w = e.target.closest('.w'); if
 $('#shList').addEventListener('click', e => { const li = e.target.closest('.sl'); if (li) { stopRec(); playFrom(+li.dataset.i, true); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
 $('#btnListen').addEventListener('click', () => { stopRec(); playFrom(S.cur, true); });
 $('#btnMic').addEventListener('click', startRec);
+$('#btnMine').addEventListener('click', playMine);
+$('#spkTog').addEventListener('click', () => {
+  stopRec(); setMine(null);
+  S.spk = S.spk === 'th' ? 'en' : 'th'; LS.set('st_spk_' + S.vid, S.spk);
+  loadScores(); paintSpk(); renderShadowCard(); renderShList();
+  toast(S.spk === 'th' ? 'พูดภาษาไทย (ตามคำแปล)' : 'พูดภาษาอังกฤษ', 1500);
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopRec(); });   // สลับแอประหว่างฟัง iOS ตัดไมค์เงียบ ๆ
 
 $('#cPrev').addEventListener('click', () => { stopRec(); go(-1); });
